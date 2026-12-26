@@ -21,6 +21,9 @@
 
 #pragma code_seg("RuleCode")
 
+/* Kartennummern sind die einzige Karten-Identitaet im ganzen
+ * Programm: Zahl und Farbe werden daraus gerechnet, nicht
+ * gespeichert. Darum muss die Reihenfolge hier stabil bleiben. */
 #define NUM_CARDS   108
 #define FIRST_SUN   96
 #define FIRST_RAIN  104
@@ -78,6 +81,10 @@ typedef struct {
 /* ---------- Spielstand; steht so auch in GIPFEL.DAT ---------- */
 
 #define NAME_LEN    12
+/* Achtung: Game wird als Block in GIPFEL.DAT geschrieben.
+ * Felder umordnen oder einfuegen macht alte Spielstaende
+ * unlesbar; dann GAME_VERSION erhoehen und ResumeGame
+ * die alte Fassung verwerfen lassen. */
 typedef struct {
     byte    version;                        /* GAME_VERSION */
     byte    running;                        /* TRUE = noch nicht zu Ende */
@@ -120,6 +127,8 @@ Shuffle(byte *c, word n)
     word i, k;
     byte t;
 
+    /* Fisher-Yates von hinten: Jede Karte wird mit einer
+     * zufaelligen frueheren oder sich selbst getauscht. */
     for (i = n; i > 1; i--) {
         k = Rnd(i);
         t = c[i - 1];
@@ -162,6 +171,8 @@ DealCards(void)
         sGame.rain[p] = FALSE;
         sGame.plus[p] = 0;
     }
+    /* Reihum je eine Karte, wie am Tisch; die Hand-
+     * Reihenfolge ist danach die Austeil-Reihenfolge. */
     for (i = 0; i < 10; i++) {
         for (p = 0; p < sGame.num; p++) {
             sGame.hand[p][sGame.handN[p]++] = sGame.pile[--sGame.pileN];
@@ -187,6 +198,8 @@ TakeOut(word p, word i)
 {
     byte c = sGame.hand[p][i];
 
+    /* Luecke schliessen, damit die Hand immer dicht
+     * gepackt ist und handN die einzige Laenge bleibt. */
     for (sGame.handN[p]--; i < sGame.handN[p]; i++) sGame.hand[p][i] = sGame.hand[p][i + 1];
     return c;
 }
@@ -220,6 +233,10 @@ TryGroup(word k, word got)
 {
     word v, i, g, n, used;
 
+        /* Blatt der Suche: Beste Trefferzahl merken und
+         * Wege zaehlen. Gleich gute Wege zaehlen vierfach,
+         * fast gleich gute einfach; so bevorzugt Rate
+         * Haende mit mehreren Anschlussmoeglichkeiten. */
     if (k == MAX_GROUPS || rtNeed[k].kind == G_NONE) {
         if (got > rtGot) {
             rtGot = got;
@@ -244,6 +261,9 @@ TryGroup(word k, word got)
             cntNum[v] += (byte) g;
         }
         break;
+        /* Folge ab v: vorhandene Zahlen vorlaeufig
+         * verbrauchen, used merkt, welche es waren, damit
+         * sie nach dem Versuch exakt zurueckkommen. */
     case G_RUN:
         v = 1;
         if (k && rtNeed[k - 1].kind == G_RUN && rtNeed[k - 1].n == n) v = rtTry[k - 1];
@@ -292,6 +312,9 @@ Rate(const byte *h, word n, word skip, byte extra, word st)
     word i, w;
     byte c;
 
+    /* Regenwolken zaehlen nie zur Etappe, Sonnen fuellen
+     * jede fehlende Karte auf. skip und extra erlauben
+     * Was-waere-wenn-Fragen ohne die Hand zu aendern. */
     for (i = 0; i < 13; i++) cntNum[i] = 0;
     for (i = 0; i < 4; i++) cntCol[i] = 0;
     cntSun = 0;
@@ -335,6 +358,9 @@ LayStage(word p)
     byte  c;
 
     if (!CanLay(p)) return FALSE;           /* fuellt rtKey */
+    /* rtNeed/rtKey stammen aus dem CanLay-Aufruf davor;
+     * LayStage darf deshalb nur direkt danach laufen,
+     * sonst passte die gemerkte Wahl nicht mehr zur Hand. */
     for (k = 0; k < MAX_GROUPS && rtNeed[k].kind != G_NONE; k++) {
         m = &sGame.meld[p * MAX_GROUPS + k];
         m->kind = rtNeed[k].kind;
@@ -366,6 +392,9 @@ FitsAt(word nr, byte c)
 {
     const Meld *m = &sGame.meld[nr];
 
+    /* Regenwolke passt nirgends, volle Gruppe nimmt
+     * nichts mehr. Sonne passt ueberall, an einer Folge
+     * links oder rechts, solange die Zahlen reichen. */
     if (m->kind == G_NONE || m->n >= MELD_MAX || IS_RAIN(c)) return 0;
     if (m->kind == G_RUN) {
         if (IS_SUN(c)) return (m->hi < 12 ? 1 : 0) | (m->lo > 1 ? 2 : 0);
@@ -396,6 +425,8 @@ AddToMeld(word p, word i, word nr, Boolean left)
     if (!how) return;
     TakeOut(p, i);
     if (how == 3) how = left ? 2 : 1;
+    /* Links anlegen heisst alle Karten eins nach rechts
+     * schieben; rechts anlegen haengt einfach hinten an. */
     if (how == 2) {
         for (k = m->n; k; k--) m->card[k] = m->card[k - 1];
         m->card[0] = c;
@@ -443,6 +474,9 @@ PlaceOf(word p)
  ***********************************************************************/
 
 /* Soll p die offene Karte nehmen (sonst vom Stapel)? */
+    /* Computer nimmt die offene Karte nur, wenn sie die
+     * Trefferzahl erhoeht; Sonne immer, Wolke nie. Leicht
+     * uebersieht sie ausserdem jeden vierten guten Griff. */
 static Boolean
 WantsOpen(word p, word level)
 {
@@ -469,6 +503,9 @@ CountSeen(word p)
     word i, k;
     byte c;
 
+    /* Gesehen heisst eigene Hand, offene Karten und
+     * ausgelegte Gruppen; fremde Haende bleiben unbekannt.
+     * Nur der starke Computer rechnet damit. */
 #define SEE(x)  { c = (x); if (c < FIRST_SUN) { seenNum[NUM(c)]++; seenCol[COL(c)]++; } }
     for (i = 0; i < 13; i++) seenNum[i] = 0;
     for (i = 0; i < 4; i++) seenCol[i] = 0;
@@ -506,6 +543,11 @@ WorstCard(word p, word level)
     word  n = sGame.handN[p], i, best = 0, next = (p + 1) % sGame.num;
     sword v, top = -30000;
 
+    /* Wolke wird immer zuerst abgeworfen, weil sie den
+     * naechsten Spieler aussetzen laesst. Sonst gewinnt
+     * die Karte, deren Weggabe die Hand am besten laesst;
+     * hohe Strafpunkte und Anlegbarkeit fuer den Nachbarn
+     * machen eine Karte unattraktiver zum Behalten. */
     if (level == LV_HARD) CountSeen(p);
     for (i = 0; i < n; i++) {
         if (IS_RAIN(h[i])) return i;                    /* gleich ausspielen */
@@ -534,6 +576,9 @@ RainTarget(word p)
 {
     word i, best = NO_CARD;
 
+    /* Ziel ist der Fuehrende, bei Gleichstand lieber
+     * jemand, der schon ausgelegt hat; wer schon im Regen
+     * sitzt, wird nicht noch einmal getroffen. */
     for (i = 0; i < sGame.num; i++) {
         if (i == p || sGame.rain[i]) continue;
         if (best == NO_CARD || Better(i, best) ||

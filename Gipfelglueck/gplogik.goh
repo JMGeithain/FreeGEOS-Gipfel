@@ -30,6 +30,10 @@
 static Boolean
 HumanTurn(void)
 {
+    /* Mensch darf nur handeln, wenn kein Panel offen ist,
+     * er dran ist, Ziehen oder Spielen laeuft und keine
+     * Karte mehr fliegt; sonst wuerden Klicks ins Leere
+     * oder in eine halb fertige Animation greifen. */
     return sMode == M_GAME && !sPanel && sGame.cur == 0 &&
            (sPhase == PH_DRAW || sPhase == PH_PLAY) && !CardsMoving();
 }
@@ -65,6 +69,9 @@ UpdateGlow(void)
 {
     word i, c = Chosen(), g = 0;
 
+    /* Goldrahmen zeigen nur moegliche Ziele: Stapel und
+     * offene Karte beim Ziehen, Ablage und passende
+     * Gruppen beim Spielen mit gewaehlter Karte. */
     if (sMode == M_GAME && !sPanel && sGame.cur == 0) {
         if (sPhase == PH_DRAW) {
             if (sGame.pileN || sGame.discN > 1) g |= GLOW_PILE;
@@ -83,6 +90,8 @@ UpdateGlow(void)
 }
 
 /* Karte auswaehlen; NO_CARD = keine */
+/* Auswahl setzen loescht die Neu-Markierung der gezogenen
+ * Karte und ordnet die Handhoehen neu an. */
 static void
 Select(word c)
 {
@@ -119,6 +128,9 @@ GatherCards(void)
 {
     word p, i;
 
+    /* Alle Karten logisch auf den Stapel zurueck, auch
+     * wenn sie sichtbar noch aus Haenden und Gruppen
+     * herbeifliegen; Arrange gibt ihnen die Ziele. */
     for (p = 0; p < MAX_PL; p++) sGame.handN[p] = 0;
     for (i = 0; i < NUM_MELDS; i++) {
         sGame.meld[i].kind = G_NONE;
@@ -142,6 +154,9 @@ DealAnimated(void)
 {
     word i, p, n = 1;
 
+    /* Erst logisch austeilen, dann Flugzeiten so setzen,
+     * dass die Karten in Austeil-Reihenfolge ankommen;
+     * die offene Karte kommt zuletzt. */
     DealCards();
     SortHand(0, sSort == SORT_COL);
     sGame.round++;
@@ -198,6 +213,9 @@ EndRound(void)
 {
     word p, w = sGame.cur;
 
+    /* Punkte und Etappen erst gutschreiben, dann Haende
+     * offen zeigen; der Rundengewinner ist, wer die letzte
+     * Karte loswurde, nicht wer am wenigsten Punkte hat. */
     sSel = sNew = sHover = NO_CARD;
     ScoreRound();
     sGame.first = (byte) ((sGame.first + 1) % sGame.num);
@@ -254,6 +272,10 @@ DrawOne(Boolean open)
     word p = sGame.cur;
     byte c;
 
+    /* Offen ziehen nimmt die oberste offene Karte,
+     * Stapel ziehen fuellt notfalls aus den offenen
+     * Karten nach. Geht gar nichts, geht es ohne Ziehen
+     * ans Spielen, statt die Runde haengen zu lassen. */
     if (open) c = sGame.disc[--sGame.discN];
     else {
         if (!sGame.pileN) SetMsg(NULL, @StrMischen, FALSE);
@@ -286,6 +308,9 @@ LayNow(void)
     const Meld *m;
 
     DirtyRow(p);
+    /* LayStage legt logisch aus; danach bekommen die
+     * Karten gestaffelte Flugzeiten und Glitzer an ihren
+     * Gruppenplaetzen. sHits zaehlt Anlege-Toene neu. */
     if (!LayStage(p)) return;
     sSel = sNew = NO_CARD;
     Arrange();
@@ -333,6 +358,9 @@ RainOn(word to)
 {
     Box b;
 
+    /* Kein Ziel ist erlaubt, wenn alle schon im Regen
+     * sitzen oder nur zwei Spieler da sind und der andere
+     * schon getroffen wurde. */
     if (to == NO_CARD) return;                  /* alle sitzen schon im Regen */
     sGame.rain[to] = TRUE;
     Mood(to, FACE_SAD, 60, FALSE);
@@ -384,6 +412,10 @@ ComputerStep(void)
     word p = sGame.cur, lv = sGame.level, i, m;
     word wait = (sOpts & OPT_QUICK) ? 5 : 14;
 
+    /* Computer wartet, bis Karten gelandet sind und eine
+     * Denkpause um ist; sStep ist sein Zug in vier Teilen:
+     * ziehen, auslegen, anlegen, abwerfen. Jeder Teil
+     * laeuft in einem eigenen Step, damit man zusehen kann. */
     if (CardsMoving() || ++sWait < wait) return;
     sWait = 0;
     switch (sStep) {
@@ -421,6 +453,8 @@ ComputerStep(void)
  *              Neues Spiel, Fortsetzen
  ***********************************************************************/
 
+/* Sichtbare Dinge zuruecksetzen, Spielstand bleibt:
+ * Gesichter, Wanderer auf ihre Etappenhoehe, Glitzer weg. */
 static void
 ResetThings(void)
 {
@@ -468,6 +502,9 @@ ResumeGame(void)
     word p, i, n = 0;
     byte c;
 
+    /* Gespeicherte Partie nur uebernehmen, wenn Version,
+     * Spielerzahl, Etappen und Handgroessen plausibel sind;
+     * eine verbogene Datei darf kein kaputtes Spiel geben. */
     if (!ReadBlock("Partie", &sGame, sizeof(sGame))) return FALSE;
     if (sGame.version != GAME_VERSION || !sGame.running || sGame.num < 2 || sGame.num > MAX_PL ||
         sGame.cur >= sGame.num || sGame.first >= sGame.num || sGame.level > LV_HARD) return FALSE;
@@ -483,6 +520,9 @@ ResumeGame(void)
 
     /* Jede Karte muss genau einmal da sein */
     if (sGame.pileN > NUM_CARDS || sGame.discN > NUM_CARDS) return FALSE;
+    /* Jede der 108 Karten genau einmal zaehlen: Stapel,
+     * offene Karten, Haende und Gruppen zusammen. Doppelte
+     * oder fehlende Karten verwerfen die Partie. */
     memset(seen, 0, sizeof(seen));
 #define COUNT(x)    { c = (x); if (c >= NUM_CARDS || seen[c]++) return FALSE; n++; }
     for (i = 0; i < sGame.pileN; i++) COUNT(sGame.pile[i]);
@@ -504,6 +544,10 @@ ResumeGame(void)
 }
 
 /* Spielstand fuer GIPFEL.DAT zurechtmachen */
+/* Vor dem Speichern offene Wahl und Regen in einen
+ * fortsetzbaren Zustand bringen: Wolke trifft ihr Ziel,
+ * wer aussetzen musste, gilt als fertig und der naechste
+ * beginnt mit Ziehen. */
 static void
 PackGame(void)
 {
@@ -548,6 +592,8 @@ Step(void)
             }
         }
     }
+    /* Panel oder Spielende friert die Phasenlogik ein,
+     * die Bewegung oben laeuft aber weiter aus. */
     if (sMode != M_GAME || sPanel) return;
 
     switch (sPhase) {
@@ -571,6 +617,8 @@ Step(void)
     case PH_ROUND:
         if (sPhaseT > 50 && !CardsMoving()) SetPhase(PH_CLIMB);
         break;
+        /* Erst wenn alle Wanderer angekommen sind,
+         * entscheidet sich Gipfel oder naechste Runde. */
     case PH_CLIMB:
         if (HikersMoving() || sPhaseT < 15) break;
         if (TopReached()) GameOver();
@@ -612,6 +660,9 @@ MeldAt(sword x, sword y, Boolean *left)
     sword step;
     Box   b;
 
+    /* Erste Gruppe unter dem Punkt gewinnt; linke oder
+     * rechte Haelfte entscheidet, wo eine Sonne an eine
+     * Folge angelegt wird. */
     for (i = 0; i < NUM_MELDS; i++) {
         if (i / MAX_GROUPS >= sGame.num || !sGame.meld[i].n) continue;
         if (!GroupBox(i / MAX_GROUPS, i % MAX_GROUPS, &b, &step)) continue;
@@ -641,6 +692,8 @@ BtnCan(word i)
 static void
 SortNow(void)
 {
+    /* Sortieren wechselt Zahl/Farbe; von Hand gelegte
+     * Reihenfolge wird dadurch wieder aufgegeben. */
     if (!BtnCan(BTN_SORT) || sPhase == PH_ROUND) return;
     sSort = (sSort == SORT_NUM) ? SORT_COL : SORT_NUM;
     SortHand(0, sSort == SORT_COL);
@@ -688,6 +741,8 @@ HumanHit(word c, word nr, Boolean left)
 }
 
 /* Der Mensch waehlt, wen die Wolke trifft */
+    /* Regenwahl nur in der Regenphase und nur auf einen
+     * Mitspieler, der noch nicht im Regen sitzt. */
 static void
 HumanRain(word p)
 {
@@ -730,6 +785,9 @@ GiveHint(void)
 }
 
 /* Tafel schliessen; danach geht es weiter */
+    /* Panel schliessen ist zugleich Weiter: Nach Runde
+     * sammeln, nach Spielende neues Spiel, sonst zurueck
+     * zur Endtafel, wenn das Spiel schon vorbei ist. */
 static void
 ClosePanel(void)
 {
@@ -820,6 +878,9 @@ MoveTo(sword x, sword y)
     sword dx = x - sDownX, dy = y - sDownY;
     Card *k;
 
+    /* Ziehen beginnt erst nach wenigen Pixeln Bewegung,
+     * damit ein Klick nicht als Ziehen zaehlt. Die Karte
+     * haengt dann am Mauspunkt mit dem Griff-Versatz. */
     if (sDownCard != NO_CARD) {
         if (sDrag == NO_CARD) {
             if (dx < Z(3) && dx > -Z(3) && dy < Z(3) && dy > -Z(3)) return;
@@ -855,6 +916,10 @@ DropInHand(word c, sword x)
     sword step, l;
     word  to, i;
 
+    /* Karte in der Hand umsortieren: herausnehmen,
+     * Zielplatz aus der Maus-x-Position rechnen, Luecke
+     * schieben und wieder einsetzen. Sortierung ist dann
+     * von Hand und wird nicht mehr automatisch geordnet. */
     i = HandPos(c);
     if (i == NO_CARD) return;
     TakeOut(0, i);
@@ -892,6 +957,9 @@ ReleaseAt(sword x, sword y)
     }
     if (c == NO_CARD) return;
     sDownCard = NO_CARD;
+    /* Klick ohne Ziehen waehlt oder waehlt ab. Gezogen
+     * entscheidet das Ziel: Gruppe anlegen, Ablage
+     * abwerfen, sonst zurueck in die Hand einsortieren. */
     if (sDrag == NO_CARD) {                     /* nur geklickt */
         Snd(SND_PICK);
         Select(c == sSel ? NO_CARD : c);
@@ -942,6 +1010,8 @@ HitSel(void)
 {
     word m;
 
+    /* Anlegen per Taste nimmt die erste passende Gruppe;
+     * passt nichts, meldet HumanHit den Grund. */
     if (!HumanTurn() || sPhase != PH_PLAY || sSel == NO_CARD) return;
     m = FindFit((byte) sSel);
     HumanHit(sSel, m == NO_CARD ? 0 : m, FALSE);
@@ -969,6 +1039,10 @@ Busy(void)
 {
     word i;
 
+    /* Rueckgabe steuert den Takt: 2 schnell, solange sich
+     * etwas bewegt oder der Computer dran ist; 1 langsam
+     * fuer Pulsieren, Blinzeln und Regen; 0 gar kein Timer,
+     * wenn das Spiel nur auf den Menschen wartet. */
     if (sFull || sSide || sPanelNew) return 2;
     for (i = 0; i < NUM_BITS; i++) if (bits[i].kind || bits[i].shown) return 2;
     for (i = 0; i < sGame.num; i++) if (face[i].hop || hiker[i].joy) return 2;

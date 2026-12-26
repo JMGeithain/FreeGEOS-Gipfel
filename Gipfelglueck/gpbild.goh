@@ -31,6 +31,9 @@ MeldGlows(word nr)
 
 /* Zeile eines Spielers: flache Mulde im Holz; wer dran ist, hat einen
  * goldenen Rand */
+/* Reihenplatte: aktiver Spieler gold gerahmt, Regenwahl
+ * pulsierend. Ausserhalb der Leinwand wird gar nicht
+ * erst gezeichnet; jede Malfunktion prueft das selbst. */
 static void
 PaintRowPlate(word p)
 {
@@ -76,6 +79,8 @@ static void
 PaintPile(void)
 {
     Box   b;
+    /* Stapelhoehe nur angedeutet: je zehn Karten eine
+     * Schicht, hoechstens gut zehn Schichten. */
     word  i, n = (sGame.pileN + 9) / 10;
 
     PileBox(0, &b);
@@ -120,6 +125,9 @@ PaintGlow(void)
  *              Rechtecke der beweglichen Dinge
  ***********************************************************************/
 
+    /* Rechteck einer Karte samt Schatten und Flugbogen;
+     * es muss alles abdecken, was PaintCard/DrawFlying
+     * malt, sonst bleiben beim Teilbild Reste stehen. */
 static void
 CardRect(const Card *k, Box *b)
 {
@@ -189,6 +197,8 @@ PaintCard(byte c)
     DrawCard(c, x, y, big, k->face == 256);
 }
 
+    /* Regen ueberstimmt die Miene: traurig plus Wolke
+     * ueber dem Kopf, Bild wechselt in StepFaces. */
 static void
 PaintFace(word p)
 {
@@ -237,6 +247,9 @@ PaintTable(void)
     Box  b;
     const Card *k;
 
+    /* Tisch von unten nach oben: Holz, Reihen, Plaetze,
+     * Stapel, Goldrahmen, ruhende Karten, Gesichter,
+     * fliegende Karten und zuletzt die gezogene Karte. */
     WoodBox(cvL, cvT, cvR, cvB);
     for (p = 0; p < sGame.num; p++) {
         PaintRowPlate(p);
@@ -273,6 +286,8 @@ PaintBerg(void)
     sword x, y, yy[MAX_PL];
     Box   b;
 
+    /* Wanderer von oben nach unten zeichnen, damit
+     * vordere die hinteren verdecken; Schatten zuerst. */
     DrawBerg(bW, 0);
     for (i = 0; i < sGame.num; i++) {           /* weiter oben = weiter hinten */
         WayPoint(i, hiker[i].at, &x, &y);
@@ -300,6 +315,9 @@ PaintBerg(void)
 
 /* Teil eines Bereichs neu zeichnen, in Stuecken von hoechstens CANVAS_MAX
  * Punkten. table = Tisch, sonst Berg */
+    /* Ausschnitt in Streifen zusammensetzen, weil die
+     * Leinwand nur CANVAS_MAX Pixel fasst. Links Tisch,
+     * rechts Berg; x auf 8er-Grenzen runden. */
 static void
 ComposePart(sword l, sword t, sword r, sword b, Boolean table)
 {
@@ -334,6 +352,8 @@ Compose(sword l, sword t, sword r, sword b)
 }
 
 /* Dasselbe, aber die Tafel aussparen */
+    /* Panel nicht uebermalen: Ausschnitt um die Tafel
+     * herum in bis zu vier Teilrechtecke zerlegen. */
 static void
 ComposeAround(sword l, sword t, sword r, sword b)
 {
@@ -385,6 +405,9 @@ static word sDirtyN;
  *              Punkte haben als einzeln und noch in ein Stueck passen. So
  *              erscheint eine Karte immer auf einmal und nicht in Teilen.
  ***********************************************************************/
+    /* Schmutzige Rechtecke sammeln und verschmelzen,
+     * wenn die Vereinigung nicht viel groesser ist als
+     * beide einzeln; so bleiben es wenige Teilbilder. */
 static void
 Dirty(const Box *n)
 {
@@ -418,6 +441,8 @@ Dirty(const Box *n)
 }
 
 /* Streifen rund um ein Rechteck: Rahmen neu zeichnen */
+/* Nur den Rahmen als schmutzig markieren, nicht die
+ * ganze Flaeche; fuer Goldrahmen und Regenwahl. */
 static void
 DirtyFrame(const Box *b, sword w)
 {
@@ -476,6 +501,10 @@ DirtyGlow(word mask)
 
 /* Karten, Gesichter, Wanderer, Funken: alte und neue Stelle melden.
  * report = FALSE: nur merken, wo jetzt alles steht (alles wird neu) */
+    /* Aenderungen einsammeln: alte Rechtecke von Karten,
+     * Gesichtern, Wanderern und Glitzer loeschen lassen,
+     * neue merken. report FALSE setzt nur den Ist-Zustand
+     * nach einem Vollbild, ohne etwas zu melden. */
 static void
 CheckThings(Boolean report)
 {
@@ -532,6 +561,9 @@ CheckThings(Boolean report)
  * AUFGERUFEN:  MSG_GPF_TICK
  * VERAENDERT:  sFull, sPanelNew, sSide (danach 0)
  ***********************************************************************/
+    /* Ein Bild: Vollbild oder nur schmutzige Rechtecke
+     * plus Seitentafel-Teile. Ohne Bildspeicher wird das
+     * Vollbild vorgemerkt und spaeter erneut versucht. */
 static void
 DrawChanges(void)
 {

@@ -23,6 +23,10 @@
 #define MELD_X(p)   ((p) ? Z(126) : Z(48))
 
 /* Zeile von Spieler p: Gegner oben, der Mensch (0) unten */
+/* Geometrie aller Reihen und Plaetze an einer Stelle,
+ * damit Zeichnung, Treffer und Animation dieselben
+ * Rechtecke benutzen. Spieler 0 ist unten, die anderen
+ * oben in Reihen; Z() skaliert die 1fach-Masse. */
 static void
 RowBox(word p, Box *b)
 {
@@ -73,6 +77,9 @@ GroupBox(word p, word k, Box *b, sword *step)
     Box   r;
 
     if (!GroupSize(p, k)) return FALSE;
+    /* Gruppen teilen sich die Reihenbreite: Schrittweite
+     * so gross wie moeglich, aber alle Gruppen zusammen
+     * muessen hineinpassen; Karten ueberlappen dafuer. */
     for (i = 0; i < MAX_GROUPS; i++) {
         n = GroupSize(p, i);
         if (!n) continue;
@@ -116,6 +123,9 @@ HandLeft(sword *step)
  ***********************************************************************/
 
 /* Von a nach b, t von d Schritten, mit sanftem Anfang und Ende */
+/* Weiches Gleiten ohne Gleitkomma: p ist der Fortschritt
+ * in 256steln, die Formel ist die Smoothstep-Kurve,
+ * langsam an Anfang und Ende, schneller in der Mitte. */
 static sword
 Glide(sword a, sword b, word t, word d)
 {
@@ -132,6 +142,8 @@ Arc(sword h, word t, word d)
 }
 
 /* Karte ohne Flug an ihr Ziel setzen */
+/* Bewegung sofort beenden und Zielzustand uebernehmen;
+ * versteckte Karten verschwinden dabei ganz. */
 static void
 Settle(Card *k)
 {
@@ -171,6 +183,8 @@ Send(byte c, sword x, sword y, Boolean big, Boolean up, Boolean hide)
         }
         return;
     }
+    /* Unsichtbar und soll versteckt bleiben: direkt ans
+     * Ziel setzen, ohne Flug quer ueber den Tisch. */
     if (!k->show && hide) {                     /* sieht man nicht: ohne Flug */
         k->tx = x;
         k->ty = y;
@@ -219,6 +233,9 @@ Arrange(void)
     byte  c;
     Box   b;
 
+    /* Arrange gibt jeder Karte ihr Ziel und die Zeichen-
+     * reihenfolge: Stapel, offene Karten, Gruppen, fremde
+     * Haende, eigene Hand. Spaeter gezeichnet liegt oben. */
     orderN = 0;
     PileBox(0, &b);
     for (i = 0; i < sGame.pileN; i++) {
@@ -245,6 +262,9 @@ Arrange(void)
             }
         }
     }
+    /* Fremde Haende als Faecher kleiner Karten, Rueckseite
+     * oben; erst am Rundenende werden sie aufgedeckt und
+     * breiter gezeigt. */
     for (p = 1; p < sGame.num; p++) {           /* Gegner: kleiner Faecher */
         n = sGame.handN[p];
         s = Z(6);
@@ -279,6 +299,9 @@ SettleAll(void)
 {
     word i;
 
+    /* Nach Groessenaenderung alles sofort an seinen Platz,
+     * statt Karten aus alter Geometrie herbeifliegen zu
+     * lassen; shown wird neu aufgebaut. */
     Arrange();
     for (i = 0; i < NUM_CARDS; i++) {
         card[i].shown = FALSE;
@@ -315,6 +338,8 @@ static Boolean
 CardsMoving(void)
 {
     word i;
+    /* Rutschen zaehlt nicht als Bewegung, sonst wartete
+     * der Mensch bei jeder Auswahl auf die Hand. */
     for (i = 0; i < NUM_CARDS; i++) if (card[i].moving && !card[i].slide) return TRUE;
     return FALSE;
 }
@@ -352,6 +377,10 @@ StepHikers(void)
     word    fr;
     sword   up;
 
+    /* Wanderer steigen nur in der Kletterphase zur neuen
+     * Etappenhoehe; sonst bleiben sie stehen und freuen
+     * sich nur noch zu Ende. Schrittbild und Huepfen
+     * kommen aus der Schrittzahl. */
     for (p = 0; p < sGame.num; p++) {
         h = &hiker[p];
         to = sGame.stage[p] * 96;                       /* 6 Wegpunkte je 16 */
@@ -435,6 +464,9 @@ StepBits(void)
 {
     Bit *c;
 
+    /* Sterne steigen kurz und erloeschen nach ihrer Zeit,
+     * Konfetti faellt mit seitlichem Schwingen bis unter
+     * den Fensterrand. */
     for (c = bits; c < bits + NUM_BITS; c++) {
         if (!c->kind) continue;
         c->x += c->vx;
@@ -472,6 +504,8 @@ StepFaces(void)
 
     for (p = 0; p < sGame.num; p++) {
         f = &face[p];
+    /* Blinzeln nur zufaellig und nur mit Gesichter-Option;
+     * Regenwolke wechselt ihr Bild im Takt der Phase. */
         if (f->t) {
             if (!--f->t) {
                 f->mood = FACE_NORMAL;
@@ -506,6 +540,10 @@ StepFaces(void)
  *              springen dabei an ihr Ziel.
  * AUFGERUFEN:  TakeSize und NewGame
  ***********************************************************************/
+    /* Layout rechnet alle Masse aus W/H und Spielerzahl:
+     * Berg rechts, Tisch links, Reihen, Stapelband, Hand
+     * unten, Seitentafel und Panel. sz waehlt die Bild-
+     * groesse; wechselt sie, wird die Leinwand verworfen. */
 static void
 Layout(void)
 {
@@ -524,6 +562,8 @@ Layout(void)
     smallH = SPRH(SP_SMALL);
     smallSize = (word) smallW * 256 / (word) bigW;
 
+    /* bW auf Vielfaches von 8 runden, weil die Leinwand
+     * in 8-Pixel-Streifen ausgegeben wird. */
     bW = (W - Z(BERG_W)) & ~7;
     bergB = Z(BERG_H);
 

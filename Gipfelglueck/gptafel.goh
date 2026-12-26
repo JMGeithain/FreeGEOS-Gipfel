@@ -29,6 +29,9 @@
 #define CL_SEAT     8
 #define NUM_CL      12
 
+/* Seitentafel-Farben logisch benannt; colTab gibt sie fuer
+ * 16 Farben und fuer die 256er-Palette. P() rechnet eine
+ * Farbe des 6x6x6-Wuerfels der Palette aus. */
 #define P(r, g, b)  (40 + 36 * (r) + 6 * (g) + (b))     /* Farbwuerfel */
 
 /* Palettennummer: [0] mit 16 Farben, [1] mit mehr. CL_BAR entspricht C_GREY
@@ -112,6 +115,9 @@ static sword fontDy;                    /* siehe Font() */
  *              Text um den halben Unterschied nach unten (TDraw), damit er
  *              in seiner Zeile mittig bleibt.
  ***********************************************************************/
+    /* Schrift nur in vorhandenen Bitmap-Groessen; fontDy
+     * gleicht die Hoehe zur Wunschgroesse aus, damit Zeilen
+     * bei jeder Fenstergroesse gleich sitzen. */
 static void
 Font(word size, Boolean bold)
 {
@@ -139,6 +145,8 @@ TDraw(word how, sword x, sword y)
 }
 
 /* tBuf kuerzen, bis er in die Breite passt */
+/* Text von hinten kuerzen, bis er in die Breite passt;
+ * fuer Namen neben Punkten und Etappe. */
 static void
 TFit(sword width)
 {
@@ -178,6 +186,8 @@ TWrap(sword x, sword y, sword width, sword step, word lines)
 
 /* Kasten mit Kante wie die GEOS-Bedienelemente: raised = erhaben,
  * sonst eingelassen; fill = Farbe innen */
+/* Knopf-Flaeche mit Lichtkante: erhoben oder gedrueckt
+ * je nach Reihenfolge der hellen und dunklen Kante. */
 static void
 Bevel(sword l, sword t, sword r, sword b, Boolean raised, word fill)
 {
@@ -213,6 +223,9 @@ BtnRect(word i, Box *b)
 }
 
 /* Zeile eines Mitspielers: Farbe, Name, Etappe, Punkte */
+    /* Spielerzeile: Farbkaestchen, Name gekuerzt, Etappe
+     * rot wenn ausgelegt, Punkte rechts. Aktiver Spieler
+     * bekommt die helle Zeile und fette Schrift. */
 static void
 PaintRow(word p)
 {
@@ -284,6 +297,8 @@ PaintSide(word parts)
         }
     }
     y += Z(28);
+        /* Meldung mit Spielernamen davor, wichtige Meldungen
+         * rot und groesser; Umbruch auf die Tafelbreite. */
     if (parts & SIDE_MSG) {
         Fill(CL_BAR, bW + 2, y, W, btnT - Z(1));
         TNew();
@@ -317,6 +332,8 @@ PaintSide(word parts)
 
 /* Grundplatte wie ein GEOS-Dialog: erhabene graue Flaeche mit Kopfzeile;
  * unten steht, was ein Klick bewirkt */
+/* Tafelrahmen mit Titelbalken und Fusszeile; Inhalt
+ * malt PaintPanel je nach Tafelart hinein. */
 static void
 PanelFrame(optr head, optr foot)
 {
@@ -368,6 +385,9 @@ PaintPanel(void)
         if (sPanel == PN_OVER) PanelFrame(PlaceOf(0) == 1 ? @StrGewonnen : @StrEnde, @StrNochmal);
         else PanelFrame(@StrRunde, @StrWeiter);
         y += Z(5);
+        /* Platz fuer Platz durchgehen, statt zu sortieren:
+         * hoechstens vier Spieler, das ist einfacher und
+         * Gleichstaende bleiben stabil. */
         for (place = 1; place <= sGame.num; place++) {
             for (i = 0; i < sGame.num; i++) {
                 if (PlaceOf(i) != place) continue;

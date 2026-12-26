@@ -10,6 +10,9 @@
 
 /* Eine Notenfolge besteht aus Befehlen: Instrument waehlen, Ton an,
  * DeltaTick(n) = n Takte warten, Ton aus. NOTE fasst einen Ton zusammen. */
+/* Klaenge als kurze Notenfolgen fuer die Sound-Bibliothek:
+ * Instrument waehlen, Ton an, warten, Ton aus. Anlegen
+ * klingt je Karte eine Stufe hoeher (Pentatonik). */
 #define INSTR(i)    ChangeEnvelope(0, i, IT_STANDARD_TABLE)
 #define NOTE(f, n)  VoiceOn(0, f, DYNAMIC_F), DeltaTick(n), VoiceOff(0)
 #define SONG_END    General(GE_END_OF_SONG)
@@ -72,6 +75,8 @@ static void
 SoundInit(void)
 {
     word i;
+    /* Alle Klaenge beim Start anmelden; was der Treiber
+     * ablehnt, bleibt leer und klingt spaeter einfach nicht. */
     for (i = 0; i < NUM_SND; i++) {
         if (SoundAllocMusic(sndTab[i], 1, &hSnd[i]) != SOUND_ERROR_NO_ERRORS) {
             hSnd[i] = NullHandle;
@@ -97,6 +102,8 @@ SoundExit(void)
 static void
 PlaySound(word snd)
 {
+    /* Vorigen Klang stoppen, damit sich Toene nicht
+     * ueberlagern; gespielt wird im Prozess-Thread. */
     if (!hSnd[snd]) return;
     if (sSndLast < NUM_SND && hSnd[sSndLast]) SoundStopMusic(hSnd[sSndLast]);
     sSndLast = snd;
@@ -111,6 +118,7 @@ Snd(word snd)
     if (sOpts & OPT_SOUND) @send process::MSG_GPP_SOUND(snd);
     sQuiet = 3;
 }
+/* Leiser Klang nur, wenn gerade kein wichtiger laeuft. */
 static void
 SndSoft(word snd)
 {

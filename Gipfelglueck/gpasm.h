@@ -9,6 +9,10 @@
  ***********************************************************************/
 
 /* n Bytes ab d mit v fuellen; pair = v * 0x101 */
+/* Assembler-Schleifen fuer die Pixelarbeit, weil sie je
+ * Bild tausende Male laufen. Alle schreiben nach ES:DI
+ * in die Leinwand und lesen Tabellen ueber DS; Register
+ * und veraenderte Register stehen in parm/modify. */
 extern void FillPair(byte *d, word pair, word n);
 #pragma aux FillPair =          \
     "shr cx,1"                  \
@@ -37,6 +41,8 @@ extern void WoodRun(byte *d, const byte *tex, word x, byte base, word n);
     modify exact [al bx cx di];
 
 /* n Punkte ab d durch die Tabelle tab (256 Bytes) ersetzen, n > 0 */
+/* Pixel durch Tabelle abbilden (Schatten): XLATB nimmt
+ * den alten Farbwert als Index in die Tabelle. */
 extern void MapRun(byte *d, const byte *tab, word n);
 #pragma aux MapRun =            \
     "push ds"                   \
@@ -86,6 +92,8 @@ extern void SpriteRun(byte *d, const byte *s, word n, const byte *tab);
 
 /* n Vierergruppen ab d mit vier Tabellen umrechnen, die ab tab
  * hintereinander liegen: fuer das Raster aus 4 x 4 Punkten */
+/* Rastern: vier Pixel mit wechselnder Tabellenzeile
+ * (BH zaehlt 0..3), passend zum Muster in CanvasShow. */
 extern void MixRun(byte *d, const byte *tab, word n);
 #pragma aux MixRun =            \
     "push ds"                   \

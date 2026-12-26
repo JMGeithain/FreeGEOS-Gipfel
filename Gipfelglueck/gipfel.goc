@@ -573,6 +573,9 @@
  ***********************************************************************/
 
 /* Orte auf dem Bild in 1/16 Bildpunkt, damit alles glatt laeuft */
+/* Festkomma x16 fuer Lagen: FIX macht aus Pixeln, PIX
+ * zurueck. So bewegen sich Karten feiner als ein Pixel,
+ * ohne Gleitkomma zu brauchen. */
 #define FIX(v)      ((sword) ((v) * 16))    /* Punkte -> 1/16 */
 #define PIX(v)      ((sword) ((v) >> 4))    /* 1/16 -> Punkte */
 
@@ -594,6 +597,8 @@ static sword   listH, btnT;                 /* Seitentafel: Zeilen, Knoepfe */
 static sword   pnl, pnt, pnr, pnb;          /* Rechteck der Tafel */
 
 /* Rechteck; rechts und unten gehoeren nicht mehr dazu */
+/* Rechteck mit rechter und unterer Kante ausgeschlossen,
+ * wie ueberall im Programm: Breite ist r-l, Hoehe b-t. */
 typedef struct {
     sword l, t, r, b;
 } Box;
@@ -608,6 +613,9 @@ Wave(word turn, sword amp)
     return (sword) ((sdword) amp * (v < 128 ? v : 255 - v) / 128);
 }
 
+/* Reihenfolge der Einbindungen ist Abhaengigkeit:
+ * Regeln zuerst, dann Ton, Malen, Lauf, Bild, Tafel,
+ * Logik zuletzt, weil sie alles andere aufruft. */
 @include "gpregel.goh"          /* hier steht auch sGame, der Spielstand */
 
 /* Einstellung fuer das naechste Spiel */
@@ -626,6 +634,10 @@ static Stat    sStat;
 
 /* ---------- Ablauf ---------- */
 
+/* Laufender Zustand: Modus, Phase mit Uhr, Computer-
+ * Schritt, Auswahl, Hover, Ziehkarte und Goldrahmen.
+ * sGlow ist eine Bitmaske: Bits 0..11 Gruppen, dazu
+ * GLOW_PILE und GLOW_DISC fuer Stapel und Ablage. */
 static byte    sMode = M_GAME;
 static byte    sPhase = PH_GATHER;
 static word    sPhaseT;                     /* Schritte seit Beginn der Phase */
@@ -674,6 +686,9 @@ static word    orderN;
 static word    sPileSeen;                   /* so dick ist der Stapel gemalt */
 
 /* Gesicht eines Spielers am Tisch */
+/* Gesichter, Wanderer und Glitzer als kleine Zustands-
+ * maschinen mit dirty-Flag; CheckThings sammelt daraus
+ * die neu zu malenden Rechtecke. */
 typedef struct {
     byte    mood;               /* FACE_... */
     word    t;                  /* so viele Schritte noch */
@@ -728,6 +743,8 @@ static word    sSide;                       /* Teile der Seitentafel: */
 
 /* ---------- Seitentafel, Tafel, Einstellungen ---------- */
 
+/* Tafel, Meldung und gedrueckter Knopf; sQuiet ist die
+ * Ruhezeit nach einem wichtigen Klang. */
 static byte    sPanel;                      /* PN_... */
 static Boolean sPanelNew;                   /* eben erschienen, verschwunden */
 static const char *sMsgName;                /* Mitteilung: Name und Text */
@@ -770,6 +787,9 @@ static void    PaintSide(word parts);
  * am Ende von MSG_GPF_TICK neu gestellt; so stauen sich auf langsamen
  * Rechnern keine Nachrichten. Hat das Zeichnen schon einen Teil der Zeit
  * verbraucht, kommt der naechste Tick entsprechend frueher. */
+    /* Einmal-Timer, der sich in MSG_GPF_TICK neu bestellt.
+     * Ein Tick Abzug, wenn die Uhr schon weiter ist,
+     * damit der Takt nicht langsam wegdriftet. */
 static void
 ArmTimer(word ticks)
 {
@@ -806,6 +826,8 @@ WakeUp(void)
  ***********************************************************************/
 
 /* Einstellungen beim allerersten Start */
+/* Voreinstellung, wenn keine oder unbrauchbare Spieler-
+ * daten da sind: drei Spieler, leicht, Standardnamen. */
 static void
 DefaultSetup(void)
 {
@@ -836,6 +858,10 @@ SetupOk(void)
  * AUFGERUFEN:  System beim Programmstart
  * PARAMETER:   attachFlags, launchBlock, extraState (nicht benutzt)
  ***********************************************************************/
+    /* Start: Schrift und Zufall setzen, Einstellungen aus
+     * INI und Datei lesen, Klang anmelden, Partie fort-
+     * setzen oder neu beginnen, dann Oberflaeche aufbauen
+     * und Auswahlen auf die gespeicherten Werte stellen. */
 @method GPProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
 {
     DisplayScheme ds;
@@ -850,6 +876,8 @@ SetupOk(void)
     /* InitFileReadInteger gibt FALSE zurueck, wenn der Eintrag da ist */
     if (!InitFileReadInteger(INI_CAT, "Optionen", &w)) sOpts = (byte) w;
     if (!InitFileReadInteger(INI_CAT, "Vollbild", &w)) full = (w != 0);
+    /* Nur gueltige gespeicherte Werte uebernehmen; Farben
+     * sonst aus der Anzeigeart ableiten. */
     colKnown = !InitFileReadInteger(INI_CAT, "Farben", &w) && w <= COL_TRUE;
     if (colKnown) sRgb = (byte) w;
     if (!InitFileReadInteger(INI_CAT, "Ordnung", &w) && w <= SORT_COL) sSort = (byte) w;
@@ -912,6 +940,8 @@ SetupOk(void)
  ***********************************************************************/
 
 /* Groesse der Ansicht uebernehmen, in den erlaubten Grenzen */
+    /* Fenstergroesse auf erlaubten Bereich klemmen und
+     * nur bei echter Aenderung neu einteilen. */
 static void
 TakeSize(word w, word h)
 {
@@ -964,6 +994,7 @@ FieldInvalid(void)
 }
 
 /* Fenster geht auf: ab jetzt wird gezeichnet, die Uhr laeuft */
+    /* Sichtbar: Fokus und Ziel holen, Takt starten. */
 @method GPFieldClass, MSG_VIS_OPEN
 {
     @callsuper();
@@ -985,6 +1016,8 @@ FieldInvalid(void)
 }
 
 /* GEOS will einen Teil des Spielfelds neu gezeichnet haben */
+    /* Nur den ungueltigen Ausschnitt neu zusammensetzen,
+     * Seitentafel und Panel obendrauf, wenn betroffen. */
 @method GPFieldClass, MSG_VIS_DRAW
 {
     Rectangle mb;
@@ -1013,6 +1046,10 @@ FieldInvalid(void)
  * AUFGERUFEN:  Zeitgeber, siehe ArmTimer
  * HINWEIS:     Bewegt sich nichts mehr, wird die Uhr nicht neu gestellt.
  ***********************************************************************/
+    /* Takt: vergangene Ticks in Schritte umrechnen,
+     * hoechstens MAX_CATCHUP nachholen, dann einmal
+     * zeichnen. Busy entscheidet schnellen, langsamen
+     * oder gar keinen naechsten Takt. */
 @method GPFieldClass, MSG_GPF_TICK
 {
     dword now = TimerGetCount();
@@ -1042,6 +1079,8 @@ FieldInvalid(void)
  ***********************************************************************/
 
 /* Zeiger bewegt */
+    /* Mausbewegung nur fuer Hover und Ziehen; aufwecken
+     * nur, wenn sich dadurch etwas aendert. */
 @method GPFieldClass, MSG_META_PTR
 {
     word old = sHover;
@@ -1065,6 +1104,8 @@ FieldInvalid(void)
 }
 
 /* ... und losgelassen */
+    /* Loslassen loest Knopf oder Karte aus; ohne Druck
+     * vorher gibt es nichts zu tun. */
 @method GPFieldClass, MSG_META_END_SELECT
 {
     retVal->flags = MRF_PROCESSED;
@@ -1149,6 +1190,7 @@ Fullscreen(void)
 static const optr nameField[MAX_PL] = { @GPName1, @GPName2, @GPName3, @GPName4 };
 
 /* Nur die Namen der Mitspieler freigeben, die es gibt */
+/* Namensfelder nur fuer Spieler freigeben, die mitspielen. */
 static void
 DialogState(word num)
 {
@@ -1192,6 +1234,9 @@ DialogState(word num)
  * HINWEIS:     Ein leerer Name wird durch den Namen vom ersten Start
  *              ersetzt.
  ***********************************************************************/
+    /* Neue Partie aus dem Dialog: leere Namen behalten
+     * den Standard, Auswahl pruefen, Spieler speichern,
+     * Spiel neu starten und Fokus zurueckholen. */
 @method GPFieldClass, MSG_GPF_START
 {
     static Setup old;
@@ -1272,6 +1317,8 @@ DialogState(word num)
 }
 
 /* Anderer Farbsatz: Mischtabelle neu laden, alles neu zeichnen */
+    /* Farbwechsel verwirft das Bildmaterial, weil Misch-
+     * tabelle und Palette davon abhaengen; Vollbild neu. */
 @method GPFieldClass, MSG_GPF_SET_COLORS
 {
     sRgb = (byte) selection;

@@ -24,6 +24,8 @@
 /* GEOS fragt nach jedem Teil einer Bitmap mit eigener Palette, ob noch
  * einer kommt; ohne diese Funktion stuerzt es ab. Unsere hat nur einen.
  * Sie liegt absichtlich im festen Code: Der Kern ruft sie direkt auf. */
+/* Rueckruf fuer die Bitmap-Ausgabe: keine weiteren
+ * Streifen, das Bild liegt komplett im Speicher. */
 static Bitmap * _pascal
 NoMoreSlices(Bitmap *bm)
 {
@@ -60,6 +62,10 @@ static byte     *artP;                  /* gesperrt, solange gemalt wird */
 
 /* Den Block fuellen, wenn es ihn noch nicht gibt. RUECKGABE: FALSE = kein
  * Speicher */
+    /* Bildmaterial einmal in einen eigenen Block kopieren:
+     * Holztextur entpacken, Schattentabellen und Misch-
+     * tabelle je nach Farbmodus. Danach sind die Ressourcen
+     * wieder frei und Malen braucht keine Sperren mehr. */
 static Boolean
 ArtInit(void)
 {
@@ -96,6 +102,9 @@ ArtFree(void)
 
 /* ---------- Das Stueck, in das gerade gemalt wird ---------- */
 
+/* Aktuelle Leinwand: Puffer, Ausschnitt und Zeilenbreite.
+ * Alle Malfunktionen clippen gegen cvL..cvB und schreiben
+ * nur in diesen Ausschnitt. */
 static MemHandle sCanvas;               /* Kopf, Palette und Punkte */
 static byte     *cvP;                   /* erster Punkt */
 static sword     cvL, cvT, cvR, cvB;    /* Rechteck, r/b ausschliesslich */
@@ -120,6 +129,9 @@ FillBox(sword l, sword t, sword r, sword b, byte col)
 }
 
 /* Dunkler oder heller machen, Stufe DIM.. / LIT.. */
+/* Vorhandene Pixel durch eine Schattentabelle abbilden:
+ * abdunkeln oder aufhellen, ohne die Zeichnung darunter
+ * zu kennen. Grade DIM/LIT waehlen die Staerke. */
 static void
 ShadeBox(sword l, sword t, sword r, sword b, word grade)
 {
@@ -142,6 +154,7 @@ WoodBox(sword l, sword t, sword r, sword b)
 }
 
 /* Rahmen: w Punkte breit, innen an das Rechteck anschliessend */
+/* Rahmen aus vier Balken um ein Rechteck. */
 static void
 FrameBox(sword l, sword t, sword r, sword b, sword w, byte col)
 {
@@ -177,6 +190,8 @@ DrawSprite(word nr, sword x, sword y)
 
 /* Zahl malen, Mitte bei x, y. Im Bild stehen Stufen: 1 = Schatten, 2 .. 9 =
  * dunkel .. weiss; dazu kommt die Farbreihe von Farbe col. */
+    /* Ziffer in Spielerfarbe; helle Pixel der Vorlage
+     * werden Farbe, mittlere Schatten, dunkle bleiben. */
 static void
 DrawDigit(word nr, sword x, sword y, word col)
 {
@@ -226,6 +241,8 @@ DrawCard(byte c, sword x, sword y, Boolean big, Boolean up)
 }
 
 /* Ausschnitt des Berges in das Stueck kopieren; Ecke des Berges x, y */
+    /* Bergbild liegt in Teilstuecken vor; nur die Zeilen
+     * kopieren, die in die Leinwand fallen. */
 static void
 DrawBerg(sword x, sword y)
 {
@@ -285,6 +302,11 @@ static word      tmpRow[140];           /* Anfang jeder Zeile */
  *              face    Wenden: 0 = verdeckt, 128 = Kante, 256 = offen
  *              high    Hoehe ueber dem Tisch in Punkten (fuer den Schatten)
  ***********************************************************************/
+    /* Fliegende Karte gedreht und verkleinert zeichnen:
+     * erst die Karte einmal in einen Zwischenpuffer malen
+     * und merken, dann rueckwaerts abtasten, welcher
+     * Quellpixel zu jedem Zielpixel gehoert. Zwei Durch-
+     * gaenge: Schatten versetzt, dann die Karte selbst. */
 static void
 DrawFlying(byte c, sword cx, sword cy, word size, byte ang, word face, sword high)
 {
@@ -320,6 +342,9 @@ DrawFlying(byte c, sword cx, sword cy, word size, byte ang, word face, sword hig
     }
 
     /* Breite schrumpft beim Wenden bis zur Kante */
+        /* Umdrehen als schmaler werden: Breite folgt dem
+         * Kosinus des Drehwinkels, mindestens 20 Prozent,
+         * damit die Karte nie ganz verschwindet. */
     i = up ? 256 - face : face;                                 /* 0 .. 128 */
     sx = (word) ((dword) size * (word) Cos((byte) (i / 2)) / 256);
     if (sx < 20) sx = 20;
@@ -349,6 +374,9 @@ DrawFlying(byte c, sword cx, sword cy, word size, byte ang, word face, sword hig
         if (r > cvR) r = cvR;
         if (b > cvB) b = cvB;
         if (l >= r || t >= b) continue;
+            /* Startpunkt der Quelle fuer die linke obere
+             * Ecke, dann zeilenweise weiterzaehlen statt
+             * je Pixel neu zu rechnen. */
         u0 = (sword) (((sdword) (l - x) * dux + (sdword) (t - y) * duy) + (sdword) (uw / 2));
         v0 = (sword) (((sdword) (l - x) * dvx + (sdword) (t - y) * dvy) + (sdword) (vh / 2));
         d = AT(l, t);
@@ -391,6 +419,9 @@ CanvasOpen(sword l, sword t, sword r, sword b)
 
 /* Fertiges Stueck mit curGs auf den Bildschirm bringen. Bei COL_RGB und
  * COL_16 muss die Breite durch 4 teilbar sein. */
+    /* Farbnummern in Anzeigeform bringen: Echtfarben mit
+     * eigener Palette, sonst ueber Mischtabelle rastern
+     * und bei 16 Farben zwei Pixel je Byte packen. */
 static void
 CanvasShow(void)
 {
