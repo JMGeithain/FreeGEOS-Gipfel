@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+#  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
 #  DATEI:     local.mk  -  das Programm heisst "gipfel", der Ordner "Gipfelglueck"
 #
 ##############################################################################

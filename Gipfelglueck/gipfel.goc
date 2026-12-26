@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+ *  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
  *  DATEI:     gipfel.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
  *
  *  Kartenspiel fuer einen Menschen und ein bis drei Computer: Zehn Etappen
@@ -42,6 +42,8 @@
 #include <string.h>
 #include <input.h>
 #include <initfile.h>
+#include <thread.h>
+#include <file.h>
 #include <sound.h>
 #include "gpasm.h"
 
@@ -51,6 +53,7 @@
 
 #define HELP_FILE   "Gipfelglueck Hilfe"    /* USERDATA\HELP */
 #define INI_CAT     "Gipfelglueck"          /* Abschnitt in GEOS.INI */
+#define DAT_FILE    "GIPFEL.DAT"            /* Spielstand usw. in USERDATA */
 
 #define MIN_W       600         /* kleinstes Spielfeld */
 #define MIN_H       364
@@ -130,6 +133,8 @@
 #define SND_ROUND   14
 #define SND_WIN     15
 #define NUM_SND     16
+
+@include "datei.goh"            /* ReadBlock, WriteBlock: Daten in DAT_FILE */
 
 /***********************************************************************
  *              Klassen
@@ -324,7 +329,7 @@
     HINT_MINIMUM_SIZE = { SST_PIXELS | 200, 0, 0 };     /* ganzer Titel */
 }
 @object GenGlyphClass GPAboutLine1 = { GI_visMoniker = "Gipfelgl\237ck"; }
-@object GenGlyphClass GPAboutLine2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass GPAboutLine2 = { GI_visMoniker = "Version 1.1"; }
 @object GenGlyphClass GPAboutLogoGlyph = { GI_visMoniker = list { @GPAboutLogo }; }
 @object GenGlyphClass GPAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass GPAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
@@ -815,7 +820,7 @@ DefaultSetup(void)
     }
 }
 
-/* Passt der Eintrag aus der GEOS.INI? */
+/* Passt der Eintrag aus GIPFEL.DAT? */
 static Boolean
 SetupOk(void)
 {
@@ -885,7 +890,7 @@ SetupOk(void)
     StopTimer();
     SoundExit();
     PackGame();
-    InitFileWriteData(INI_CAT, "Partie", &sGame, sizeof(sGame));
+    WriteBlock("Partie", &sGame, sizeof(sGame));
     InitFileWriteInteger(INI_CAT, "Optionen", sOpts);
     InitFileWriteInteger(INI_CAT, "Ordnung", sSort);
     InitFileWriteInteger(INI_CAT, "Farben", sRgb);
@@ -1203,7 +1208,7 @@ DialogState(word num)
     sSetup.num = (byte) @call GPNumList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
     sSetup.level = (byte) @call GPLevelList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
     if (!SetupOk()) sSetup.num = 3;
-    InitFileWriteData(INI_CAT, "Spieler", &sSetup, sizeof(sSetup));
+    WriteBlock("Spieler", &sSetup, sizeof(sSetup));
     NewGame();
     KEYS_BACK;
     WakeUp();
@@ -1253,7 +1258,7 @@ DialogState(word num)
 @method GPFieldClass, MSG_GPF_CLEAR_STAT
 {
     memset(&sStat, 0, sizeof(sStat));
-    InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+    WriteBlock("Statistik", &sStat, sizeof(sStat));
     InitFileCommit();
     if (sPanel == PN_STAT) sPanelNew = TRUE;
     WakeUp();

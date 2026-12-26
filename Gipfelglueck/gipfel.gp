@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+#  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
 #  DATEI:     gipfel.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
 ##############################################################################
@@ -102,6 +102,7 @@ resource DrawCode     code read-only shared
 resource SideCode     code read-only shared
 resource MoveCode     code read-only shared
 resource LogicCode    code read-only shared
+resource DatCode      code read-only shared
 
 export GPContentClass
 export GPFieldClass

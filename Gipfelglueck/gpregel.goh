@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+ *  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
  *  DATEI:     gpregel.goh  -  Karten, Etappen, Regeln, Computergegner
  *
  *  Nur Regeln, keine Grafik: tools/pruefe_regel.c uebersetzt diese Datei
@@ -75,7 +75,7 @@ typedef struct {
     byte    card[MELD_MAX];     /* von links nach rechts */
 } Meld;
 
-/* ---------- Spielstand; steht so auch in der GEOS.INI ---------- */
+/* ---------- Spielstand; steht so auch in GIPFEL.DAT ---------- */
 
 #define NAME_LEN    12
 typedef struct {

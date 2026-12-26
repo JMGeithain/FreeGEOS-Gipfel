@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+ *  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
  *  DATEI:     gplogik.goh  -  Spielablauf, Computer, Eingaben
  *
  *  Eine Runde laeuft durch diese Abschnitte (sPhase):
@@ -99,15 +99,6 @@ HandPos(word c)
     word i;
     for (i = 0; i < sGame.handN[0]; i++) if (sGame.hand[0][i] == c) return i;
     return NO_CARD;
-}
-
-/* Datenblock lesen. RUECKGABE: TRUE = da und genau so gross */
-static Boolean
-ReadBlock(const char *key, void *buf, word size)
-{
-    word got = 0;
-    /* InitFileReadDataBuffer gibt FALSE zurueck, wenn der Eintrag da ist */
-    return !InitFileReadDataBuffer(INI_CAT, key, buf, size, &got) && got == size;
 }
 
 /***********************************************************************
@@ -245,7 +236,7 @@ GameOver(void)
             sStat.bestScore = sGame.score[0] + 1;       /* 0 = noch keins */
         }
     }
-    InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+    WriteBlock("Statistik", &sStat, sizeof(sStat));
     Confetti();
     Snd(SND_WIN);
     SetMsg(NULL, @StrEnde, TRUE);
@@ -467,7 +458,7 @@ NewGame(void)
 /***********************************************************************
  *              ResumeGame
  ***********************************************************************
- * ZWECK:       Angefangenes Spiel aus der GEOS.INI fortsetzen.
+ * ZWECK:       Angefangenes Spiel aus GIPFEL.DAT fortsetzen.
  * RUECKGABE:   FALSE = es gibt keins, oder der Eintrag passt nicht
  ***********************************************************************/
 static Boolean
@@ -512,7 +503,7 @@ ResumeGame(void)
     return TRUE;
 }
 
-/* Spielstand fuer die GEOS.INI zurechtmachen */
+/* Spielstand fuer GIPFEL.DAT zurechtmachen */
 static void
 PackGame(void)
 {

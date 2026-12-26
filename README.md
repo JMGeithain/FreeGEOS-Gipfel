@@ -62,7 +62,7 @@ Texte dazu (`StrEt1` ...) in `gipfel.goc`.
 | N oder F2, T, G, V | neues Spiel, Töne, Blinzeln, volle Fenstergröße |
 
 Ein angefangenes Spiel wird beim Beenden gesichert und beim nächsten Start
-fortgesetzt. Alles steht in `GEOS.INI` unter `[Gipfelglueck]`.
+fortgesetzt. Spielstand, Statistik und Mitspieler stehen in `USERDATA\GIPFEL.DAT`, die Optionen in `GEOS.INI` unter `[Gipfelglueck]`.
 
 ## Quelltext
 
@@ -78,6 +78,7 @@ fortgesetzt. Alles steht in `GEOS.INI` unter `[Gipfelglueck]`.
 | `gpton.goh` | Klänge |
 | `gpdaten.goh` | Farben und Bilder; erzeugt von `tools/make_daten.py` |
 | `gpicon.goh` | Programmsymbol; erzeugt von `tools/make_icon.py` |
+| `datei.goh` | Datenblöcke in `USERDATA\GIPFEL.DAT`; in mehreren Programmen gleich |
 
 Alle Texte liegen in Ressourcen und lassen sich im ResEdit übersetzen. Schrift
 ist die Systemschrift. Kennung `GIPF`, Hersteller-ID 16506.
@@ -100,5 +101,11 @@ FreeGEOS CI-latest (Dezember 2026) unter DOSBox: 1024 x 768 mit 64K Farben,
 vier Computer mehrere Minuten lang gegeneinander. `tools/pruefe_regel.c` lässt
 die Computergegner auf dem PC ganze Spiele austragen und zählt dabei die Karten
 nach.
+
+## Änderungen
+
+- 1.1: Spielstand, Statistik und Mitspieler stehen nicht mehr in der `GEOS.INI`, sondern in `USERDATA\GIPFEL.DAT`. Die
+  `GEOS.INI` darf höchstens 25 000 Bytes groß werden, sonst startet FreeGEOS nicht.
+  Alte Einträge ziehen beim ersten Start von selbst um.
 
 2026 © Johannes Möller, Syhra – Apache-Lizenz 2.0

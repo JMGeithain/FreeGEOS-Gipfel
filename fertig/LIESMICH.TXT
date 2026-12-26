@@ -1,4 +1,4 @@
-GIPFELGLšCK 1.0 FšR FREEGEOS
+GIPFELGLšCK 1.1 FšR FREEGEOS
 ============================
 
 Kartenspiel nach dem Phasen-Prinzip: Zehn Etappen aus Drillingen, Folgen
@@ -20,6 +20,7 @@ BEDIENUNG
   N oder F2                            neues Spiel
   T, G, V                              T”ne, Blinzeln, volle Fenstergr”áe
 
-GEOS.INI  [Gipfelglueck]  Spielstand, Statistik, Namen, Optionen
+USERDATA\GIPFEL.DAT     Spielstand, Statistik und Mitspieler
+GEOS.INI  [Gipfelglueck]  Optionen
 
 2026 (c) by M”llerjaner - Johannes M”ller, Syhra
