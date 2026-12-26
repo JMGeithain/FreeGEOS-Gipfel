@@ -1,0 +1,993 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+ *  DATEI:     gplogik.goh  -  Spielablauf, Computer, Eingaben
+ *
+ *  Eine Runde laeuft durch diese Abschnitte (sPhase):
+ *      PH_GATHER   alle Karten fliegen auf den Stapel
+ *      PH_DEAL     austeilen
+ *      PH_DRAW     der Spieler sGame.cur nimmt eine Karte
+ *      PH_PLAY     er legt aus, legt an und wirft eine ab
+ *      PH_RAIN     der Mensch sucht aus, wen seine Regenwolke trifft
+ *      PH_WET      der Spieler sitzt im Regen und setzt aus
+ *      PH_ROUND    jemand hat keine Karten mehr: alle zeigen ihre Hand
+ *      PH_CLIMB    die Wanderer steigen zur naechsten Etappe auf
+ *  Danach erscheint die Tafel mit dem Stand, dann kommt die naechste Runde.
+ *
+ *  Spieler 0 ist immer der Mensch. Step() rechnet alles um 1/30 Sekunde
+ *  weiter. Gezeichnet wird hier nichts; was sich aendert, wird nur
+ *  vermerkt: dirty-Schalter, sSide, sFull und Dirty().
+ *
+ ***********************************************************************/
+
+#pragma code_seg("LogicCode")
+
+/***********************************************************************
+ *              Kleine Helfer
+ ***********************************************************************/
+
+/* Ist der Mensch dran und darf etwas tun? */
+static Boolean
+HumanTurn(void)
+{
+    return sMode == M_GAME && !sPanel && sGame.cur == 0 &&
+           (sPhase == PH_DRAW || sPhase == PH_PLAY) && !CardsMoving();
+}
+
+/* Mitteilung rechts. name = NULL: ohne Spielernamen */
+static void
+SetMsg(const char *name, optr text, Boolean loud)
+{
+    sMsgName = name;
+    sMsg = text;
+    sMsgLoud = loud;
+    sSide |= SIDE_MSG;
+}
+
+static void
+SetPanel(byte kind)
+{
+    sPanel = kind;
+    sPanelNew = TRUE;
+    sSide |= SIDE_BTN;
+}
+
+/* Welche Karte haengt oder ist gewaehlt? NO_CARD = keine */
+static word
+Chosen(void)
+{
+    return (sDrag != NO_CARD) ? sDrag : sSel;
+}
+
+/* Goldene Rahmen: Worauf kann der Mensch jetzt klicken? */
+static void
+UpdateGlow(void)
+{
+    word i, c = Chosen(), g = 0;
+
+    if (sMode == M_GAME && !sPanel && sGame.cur == 0) {
+        if (sPhase == PH_DRAW) {
+            if (sGame.pileN || sGame.discN > 1) g |= GLOW_PILE;
+            if (sGame.discN && !IS_RAIN(sGame.disc[sGame.discN - 1])) g |= GLOW_DISC;
+        } else if (sPhase == PH_PLAY && c != NO_CARD) {
+            g |= GLOW_DISC;
+            if (sGame.laid[0]) {
+                for (i = 0; i < NUM_MELDS; i++) if (FitsAt(i, (byte) c)) g |= 1 << i;
+            }
+        }
+    }
+    if (g == sGlow) return;
+    DirtyGlow(sGlow);
+    sGlow = g;
+    DirtyGlow(sGlow);
+}
+
+/* Karte auswaehlen; NO_CARD = keine */
+static void
+Select(word c)
+{
+    sSel = c;
+    sNew = NO_CARD;
+    Arrange();
+    UpdateGlow();
+}
+
+/* Stelle der Karte c in der Hand des Menschen oder NO_CARD */
+static word
+HandPos(word c)
+{
+    word i;
+    for (i = 0; i < sGame.handN[0]; i++) if (sGame.hand[0][i] == c) return i;
+    return NO_CARD;
+}
+
+/* Datenblock lesen. RUECKGABE: TRUE = da und genau so gross */
+static Boolean
+ReadBlock(const char *key, void *buf, word size)
+{
+    word got = 0;
+    /* InitFileReadDataBuffer gibt FALSE zurueck, wenn der Eintrag da ist */
+    return !InitFileReadDataBuffer(INI_CAT, key, buf, size, &got) && got == size;
+}
+
+/***********************************************************************
+ *              Ablauf
+ ***********************************************************************/
+
+static void
+SetPhase(byte ph)
+{
+    sPhase = ph;
+    sPhaseT = 0;
+    sSide |= SIDE_BTN;
+}
+
+/* Neue Runde: Alle Karten fliegen auf den Stapel */
+static void
+GatherCards(void)
+{
+    word p, i;
+
+    for (p = 0; p < MAX_PL; p++) sGame.handN[p] = 0;
+    for (i = 0; i < NUM_MELDS; i++) {
+        sGame.meld[i].kind = G_NONE;
+        sGame.meld[i].n = 0;
+    }
+    for (i = 0; i < NUM_CARDS; i++) sGame.pile[i] = (byte) i;
+    sGame.pileN = NUM_CARDS;
+    sGame.discN = 0;
+    for (p = 0; p < MAX_PL; p++) sGame.laid[p] = sGame.rain[p] = FALSE;
+    sSel = sNew = sHover = NO_CARD;
+    SetPhase(PH_GATHER);
+    Arrange();
+    for (i = 0; i < NUM_CARDS; i++) if (card[i].moving) card[i].t = -(sword) Rnd(14);
+    SetMsg(NULL, @StrMischen, FALSE);
+    sFull = TRUE;
+}
+
+/* Austeilen: reihum, eine Karte nach der anderen */
+static void
+DealAnimated(void)
+{
+    word i, p, n = 1;
+
+    DealCards();
+    SortHand(0, sSort == SORT_COL);
+    sGame.round++;
+    sGame.cur = sGame.first;
+    SetPhase(PH_DEAL);
+    Arrange();
+    for (i = 0; i < 10; i++) {
+        for (p = 0; p < sGame.num; p++) {
+            card[sGame.hand[p][i]].t = -(sword) (n * (sGame.num > 2 ? 2 : 3));
+            n++;
+        }
+    }
+    card[sGame.disc[0]].t = -(sword) (n * 2 + 14);
+    sSide = SIDE_ALL;
+}
+
+/* Spieler sGame.cur beginnt seinen Zug */
+static void
+BeginTurn(void)
+{
+    word        p = sGame.cur;
+    const char *n = sGame.name[p];
+
+    sSide |= SIDE_ROWS;
+    DirtyRow(p);
+    sStep = 0;
+    if (sGame.rain[p]) {
+        SetPhase(PH_WET);
+        SetMsg(n, @StrNass, FALSE);
+        SndSoft(SND_RAIN);
+        return;
+    }
+    SetPhase(PH_DRAW);
+    Mood(p, FACE_NORMAL, 18, TRUE);
+    if (p) SetMsg(n, @StrDenkt, FALSE);
+    else {
+        SetMsg(NULL, @StrNimm, FALSE);
+        SndSoft(SND_TURN);
+    }
+    UpdateGlow();
+}
+
+static void
+NextPlayer(void)
+{
+    DirtyRow(sGame.cur);
+    if (++sGame.cur >= sGame.num) sGame.cur = 0;
+    BeginTurn();
+}
+
+/* Die Runde ist aus: Haende zeigen, Punkte zaehlen */
+static void
+EndRound(void)
+{
+    word p, w = sGame.cur;
+
+    sSel = sNew = sHover = NO_CARD;
+    ScoreRound();
+    sGame.first = (byte) ((sGame.first + 1) % sGame.num);
+    SetPhase(PH_ROUND);
+    UpdateGlow();
+    Arrange();
+    for (p = 0; p < sGame.num; p++) {
+        if (sGame.laid[p]) Mood(p, FACE_HAPPY, 150, p == w);
+        else Mood(p, FACE_SAD, 150, FALSE);
+        DirtyRow(p);
+    }
+    SetMsg(sGame.name[w], @StrFertig, TRUE);
+    Snd(SND_ROUND);
+    sSide |= SIDE_ROWS;
+}
+
+/* Steht jemand auf dem Gipfel? */
+static Boolean
+TopReached(void)
+{
+    word p;
+    for (p = 0; p < sGame.num; p++) if (sGame.stage[p] >= NUM_STAGES) return TRUE;
+    return FALSE;
+}
+
+static void
+GameOver(void)
+{
+    sMode = M_OVER;
+    sGame.running = FALSE;
+    sStat.games++;
+    if (PlaceOf(0) == 1) {
+        sStat.wins++;
+        if (!sStat.bestRounds || sGame.round < sStat.bestRounds) sStat.bestRounds = sGame.round;
+        if (!sStat.bestScore || sGame.score[0] + 1 < sStat.bestScore) {
+            sStat.bestScore = sGame.score[0] + 1;       /* 0 = noch keins */
+        }
+    }
+    InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+    Confetti();
+    Snd(SND_WIN);
+    SetMsg(NULL, @StrEnde, TRUE);
+    SetPanel(PN_OVER);
+}
+
+/***********************************************************************
+ *              Zuege, fuer Mensch und Computer gleich
+ ***********************************************************************/
+
+/* Karte nehmen: offen = die offene, sonst vom Stapel */
+static void
+DrawOne(Boolean open)
+{
+    word p = sGame.cur;
+    byte c;
+
+    if (open) c = sGame.disc[--sGame.discN];
+    else {
+        if (!sGame.pileN) SetMsg(NULL, @StrMischen, FALSE);
+        if (!RefillPile()) {                    /* gar keine Karte mehr */
+            SetPhase(PH_PLAY);
+            return;
+        }
+        c = sGame.pile[--sGame.pileN];
+    }
+    sGame.hand[p][sGame.handN[p]++] = c;
+    if (!p) {
+        if (sSort) SortHand(0, sSort == SORT_COL);
+        sNew = c;
+    }
+    SetPhase(PH_PLAY);
+    Arrange();
+    if (!p) {
+        SetMsg(NULL, CanLay(0) ? @StrKannst : @StrWirf, CanLay(0));
+        UpdateGlow();
+    }
+}
+
+/* Etappe auslegen; die Karten fliegen nacheinander */
+static void
+LayNow(void)
+{
+    word  p = sGame.cur, k, i, n = 0;
+    sword step;
+    Box   b;
+    const Meld *m;
+
+    DirtyRow(p);
+    if (!LayStage(p)) return;
+    sSel = sNew = NO_CARD;
+    Arrange();
+    for (k = 0; k < MAX_GROUPS; k++) {
+        m = &sGame.meld[p * MAX_GROUPS + k];
+        for (i = 0; i < m->n; i++) card[m->card[i]].t = -(sword) (n++ * 3);
+        if (m->n && GroupBox(p, k, &b, &step)) {
+            for (i = 0; i < m->n; i++) {
+                Sparkle(b.l + smallW / 2 + (sword) i * step, (b.t + b.b) / 2, smallW / 2, 2);
+            }
+        }
+    }
+    DirtyRow(p);
+    Mood(p, FACE_HAPPY, 50, TRUE);
+    Snd(SND_LAY);
+    SetMsg(sGame.name[p], @StrLegt, TRUE);
+    sHits = 0;
+    sSide |= SIDE_ROWS | SIDE_STAGE | SIDE_BTN;
+    UpdateGlow();
+}
+
+/* Karte an Stelle i der Hand an Gruppe nr anlegen */
+static void
+HitNow(word i, word nr, Boolean left)
+{
+    word p = sGame.cur, q = nr / MAX_GROUPS;
+    byte c = sGame.hand[p][i];
+
+    DirtyRow(q);
+    AddToMeld(p, i, nr, left);
+    sSel = sNew = NO_CARD;
+    Arrange();
+    DirtyRow(q);
+    Sparkle(PIX(card[c].tx), PIX(card[c].ty), smallW / 2, 4);
+    Snd(SND_STEP0 + (sHits > 5 ? 5 : sHits));
+    sHits++;
+    UpdateGlow();
+    if (!p) SetMsg(NULL, @StrWirf, FALSE);
+    if (!sGame.handN[p]) EndRound();
+}
+
+/* Die Regenwolke trifft Spieler to */
+static void
+RainOn(word to)
+{
+    Box b;
+
+    if (to == NO_CARD) return;                  /* alle sitzen schon im Regen */
+    sGame.rain[to] = TRUE;
+    Mood(to, FACE_SAD, 60, FALSE);
+    PortBox(to, &b);
+    Sparkle((b.l + b.r) / 2, b.t, Z(12), 5);
+    Snd(SND_RAIN);
+    SetMsg(sGame.name[to], @StrWolke, FALSE);
+}
+
+/* Karte an Stelle i ablegen; damit ist der Zug zu Ende */
+static void
+DiscardNow(word i)
+{
+    word p = sGame.cur;
+    byte c = TakeOut(p, i);
+
+    sGame.disc[sGame.discN++] = c;
+    sSel = sNew = NO_CARD;
+    sHits = 0;
+    Arrange();
+    Snd(SND_DROP);
+    UpdateGlow();
+    if (!sGame.handN[p]) {
+        EndRound();
+        return;
+    }
+    if (IS_RAIN(c)) {
+        if (p == 0 && sGame.num > 2 && RainTarget(0) != NO_CARD) {
+            SetPhase(PH_RAIN);
+            SetMsg(NULL, @StrWen, TRUE);
+            for (i = 1; i < sGame.num; i++) DirtyRow(i);
+            return;
+        }
+        RainOn(RainTarget(p));
+    }
+    NextPlayer();
+}
+
+/***********************************************************************
+ *              ComputerStep
+ ***********************************************************************
+ * ZWECK:       Der Computer ist dran. Er macht je Aufruf hoechstens eine
+ *              Sache und wartet, bis die Karten wieder liegen.
+ * ZUSTAND:     sStep 0 = nehmen, 1 = auslegen, 2 = anlegen, 3 = ablegen
+ ***********************************************************************/
+static void
+ComputerStep(void)
+{
+    word p = sGame.cur, lv = sGame.level, i, m;
+    word wait = (sOpts & OPT_QUICK) ? 5 : 14;
+
+    if (CardsMoving() || ++sWait < wait) return;
+    sWait = 0;
+    switch (sStep) {
+    case 0:
+        DrawOne(WantsOpen(p, lv));
+        sStep = 1;
+        break;
+    case 1:
+        sStep = 2;
+        if (CanLay(p)) {
+            LayNow();
+            break;
+        }
+        sWait = wait;                           /* gleich weiter */
+        break;
+    case 2:
+        if (sGame.laid[p]) {
+            for (i = 0; i < sGame.handN[p]; i++) {
+                m = FindFit(sGame.hand[p][i]);
+                if (m == NO_CARD) continue;
+                HitNow(i, m, FALSE);
+                return;
+            }
+        }
+        sStep = 3;
+        sWait = wait;
+        break;
+    case 3:
+        if (sGame.handN[p]) DiscardNow(WorstCard(p, lv));
+        break;
+    }
+}
+
+/***********************************************************************
+ *              Neues Spiel, Fortsetzen
+ ***********************************************************************/
+
+static void
+ResetThings(void)
+{
+    word p;
+
+    memset(face, 0, sizeof(face));
+    memset(hiker, 0, sizeof(hiker));
+    memset(bits, 0, sizeof(bits));
+    for (p = 0; p < MAX_PL; p++) hiker[p].at = hiker[p].last = sGame.stage[p] * 96;
+    sSel = sNew = sHover = sDrag = NO_CARD;
+    sGlow = 0;
+    sMode = M_GAME;
+}
+
+/* Einstellungen in ein neues Spiel uebernehmen */
+static void
+NewGame(void)
+{
+    word i;
+
+    memset(&sGame, 0, sizeof(sGame));
+    sGame.version = GAME_VERSION;
+    sGame.running = TRUE;
+    sGame.num = sSetup.num;
+    sGame.level = sSetup.level;
+    for (i = 0; i < MAX_PL; i++) strcpy(sGame.name[i], sSetup.name[i]);
+    sGame.first = (byte) Rnd(sGame.num);        /* das Los entscheidet */
+    ResetThings();
+    sPanel = PN_NONE;
+    GatherCards();
+    if (sLaidW) Layout();
+    sFull = TRUE;
+}
+
+/***********************************************************************
+ *              ResumeGame
+ ***********************************************************************
+ * ZWECK:       Angefangenes Spiel aus der GEOS.INI fortsetzen.
+ * RUECKGABE:   FALSE = es gibt keins, oder der Eintrag passt nicht
+ ***********************************************************************/
+static Boolean
+ResumeGame(void)
+{
+    static byte seen[NUM_CARDS];
+    word p, i, n = 0;
+    byte c;
+
+    if (!ReadBlock("Partie", &sGame, sizeof(sGame))) return FALSE;
+    if (sGame.version != GAME_VERSION || !sGame.running || sGame.num < 2 || sGame.num > MAX_PL ||
+        sGame.cur >= sGame.num || sGame.first >= sGame.num || sGame.level > LV_HARD) return FALSE;
+    for (p = 0; p < MAX_PL; p++) {
+        sGame.name[p][NAME_LEN] = 0;
+        if (sGame.stage[p] >= NUM_STAGES || sGame.handN[p] >= MAX_HAND) return FALSE;
+    }
+    ResetThings();
+    if (sGame.phase != PH_DRAW && sGame.phase != PH_PLAY) {     /* zwischen zwei Runden */
+        GatherCards();
+        return TRUE;
+    }
+
+    /* Jede Karte muss genau einmal da sein */
+    if (sGame.pileN > NUM_CARDS || sGame.discN > NUM_CARDS) return FALSE;
+    memset(seen, 0, sizeof(seen));
+#define COUNT(x)    { c = (x); if (c >= NUM_CARDS || seen[c]++) return FALSE; n++; }
+    for (i = 0; i < sGame.pileN; i++) COUNT(sGame.pile[i]);
+    for (i = 0; i < sGame.discN; i++) COUNT(sGame.disc[i]);
+    for (p = 0; p < sGame.num; p++) for (i = 0; i < sGame.handN[p]; i++) COUNT(sGame.hand[p][i]);
+    for (p = 0; p < NUM_MELDS; p++) {
+        if (sGame.meld[p].n > MELD_MAX) return FALSE;
+        for (i = 0; i < sGame.meld[p].n; i++) COUNT(sGame.meld[p].card[i]);
+    }
+    if (n != NUM_CARDS) return FALSE;
+
+    if (sGame.phase == PH_DRAW) BeginTurn();
+    else {
+        SetPhase(PH_PLAY);
+        sStep = 1;
+        SetMsg(NULL, @StrWirf, FALSE);
+    }
+    return TRUE;
+}
+
+/* Spielstand fuer die GEOS.INI zurechtmachen */
+static void
+PackGame(void)
+{
+    if (sPhase == PH_RAIN) RainOn(RainTarget(0));       /* irgendwen trifft sie */
+    if (sPhase == PH_RAIN || sPhase == PH_WET) {
+        if (sPhase == PH_WET) sGame.rain[sGame.cur] = FALSE;
+        sGame.cur = (byte) ((sGame.cur + 1) % sGame.num);
+        sGame.phase = PH_DRAW;
+    } else sGame.phase = sPhase;
+    if (TopReached()) sGame.running = FALSE;
+}
+
+/***********************************************************************
+ *              Step
+ ***********************************************************************
+ * ZWECK:       Das ganze Spiel 1/30 Sekunde weiterrechnen.
+ * AUFGERUFEN:  MSG_GPF_TICK
+ ***********************************************************************/
+static void
+Step(void)
+{
+    static const byte size[6] = { 0, 1, 2, 3, 2, 1 };
+    word i;
+
+    if (sQuiet) sQuiet--;
+    sPhaseT++;
+    for (i = 0; i < NUM_CARDS; i++) StepCard(&card[i]);
+    StepFaces();
+    StepHikers();
+    StepBits();
+
+    /* goldene Rahmen pulsieren */
+    if (++sPulseT >= 30) sPulseT = 0;
+    if ((sGlow || sPhase == PH_RAIN) && sPulseT % 5 == 0) {
+        sPulse = size[sPulseT / 5];
+        DirtyGlow(sGlow);
+        if (sPhase == PH_RAIN) {
+            for (i = 1; i < sGame.num; i++) {
+                Box b;
+                RowBox(i, &b);
+                DirtyFrame(&b, Z(1));
+            }
+        }
+    }
+    if (sMode != M_GAME || sPanel) return;
+
+    switch (sPhase) {
+    case PH_GATHER:
+        if (!CardsMoving() && sPhaseT > 6) DealAnimated();
+        break;
+    case PH_DEAL:
+        if (!CardsMoving()) BeginTurn();
+        break;
+    case PH_DRAW:
+    case PH_PLAY:
+        if (sGame.cur) ComputerStep();
+        break;
+    case PH_WET:
+        if (sPhaseT > ((sOpts & OPT_QUICK) ? 22 : 48)) {
+            sGame.rain[sGame.cur] = FALSE;
+            Mood(sGame.cur, FACE_NORMAL, 1, FALSE);
+            NextPlayer();
+        }
+        break;
+    case PH_ROUND:
+        if (sPhaseT > 50 && !CardsMoving()) SetPhase(PH_CLIMB);
+        break;
+    case PH_CLIMB:
+        if (HikersMoving() || sPhaseT < 15) break;
+        if (TopReached()) GameOver();
+        else SetPanel(PN_ROUND);
+        break;
+    }
+}
+
+/***********************************************************************
+ *              Eingaben
+ ***********************************************************************/
+
+static Boolean
+Inside(const Box *b, sword x, sword y, sword more)
+{
+    return x >= b->l - more && x < b->r + more && y >= b->t - more && y < b->b + more;
+}
+
+/* Handkarte bei x, y (Stelle) oder NO_CARD */
+static word
+HandAt(sword x, sword y)
+{
+    sword step, l = HandLeft(&step);
+    word  n = sGame.handN[0], i;
+
+    if (!n || y < handT - Z(14) || x < l || x >= l + step * (sword) (n - 1) + bigW) return NO_CARD;
+    i = (word) (x - l) / (word) step;
+    if (i >= n) i = n - 1;
+    /* ueber der Reihe ist nur die ausgewaehlte Karte */
+    if (y < handT - Z(5) && sGame.hand[0][i] != sSel) return NO_CARD;
+    return i;
+}
+
+/* Gruppe bei x, y oder NO_CARD; *left = in der linken Haelfte */
+static word
+MeldAt(sword x, sword y, Boolean *left)
+{
+    word  i;
+    sword step;
+    Box   b;
+
+    for (i = 0; i < NUM_MELDS; i++) {
+        if (i / MAX_GROUPS >= sGame.num || !sGame.meld[i].n) continue;
+        if (!GroupBox(i / MAX_GROUPS, i % MAX_GROUPS, &b, &step)) continue;
+        if (!Inside(&b, x, y, Z(4))) continue;
+        *left = (x < (b.l + b.r) / 2);
+        return i;
+    }
+    return NO_CARD;
+}
+
+/* Kann Knopf i gerade benutzt werden? */
+static Boolean
+BtnCan(word i)
+{
+    if (i == BTN_LAY) {
+        return sMode == M_GAME && !sPanel && sGame.cur == 0 && sPhase == PH_PLAY && CanLay(0);
+    }
+    if (i == BTN_SORT) return sMode == M_GAME && !sPanel && sGame.handN[0] > 1;
+    if (i == BTN_HINT) {
+        return sMode == M_GAME && !sPanel && sGame.cur == 0 &&
+               (sPhase == PH_DRAW || sPhase == PH_PLAY);
+    }
+    return TRUE;
+}
+
+/* Hand ordnen, abwechselnd nach Zahl und nach Farbe */
+static void
+SortNow(void)
+{
+    if (!BtnCan(BTN_SORT) || sPhase == PH_ROUND) return;
+    sSort = (sSort == SORT_NUM) ? SORT_COL : SORT_NUM;
+    SortHand(0, sSort == SORT_COL);
+    Arrange();
+    SndSoft(SND_PICK);
+}
+
+static void
+HumanLay(void)
+{
+    if (!HumanTurn()) return;
+    if (sPhase == PH_PLAY && CanLay(0)) {
+        LayNow();
+        return;
+    }
+    Snd(SND_NO);
+    SetMsg(NULL, sGame.laid[0] ? @StrSchon : @StrNochNicht, FALSE);
+}
+
+static void
+HumanDraw(Boolean open)
+{
+    if (!HumanTurn() || sPhase != PH_DRAW) return;
+    if (open && (!sGame.discN || IS_RAIN(sGame.disc[sGame.discN - 1]))) {
+        Snd(SND_NO);
+        SetMsg(NULL, @StrWolkeLiegt, FALSE);
+        return;
+    }
+    DrawOne(open);
+}
+
+/* Karte c (aus der Hand) an Gruppe nr anlegen, wenn sie passt */
+static void
+HumanHit(word c, word nr, Boolean left)
+{
+    word i = HandPos(c);
+
+    if (i == NO_CARD) return;
+    if (!sGame.laid[0] || !FitsAt(nr, (byte) c)) {
+        Snd(SND_NO);
+        SetMsg(NULL, sGame.laid[0] ? @StrPasstNicht : @StrErstAuslegen, FALSE);
+        return;
+    }
+    HitNow(i, nr, left);
+}
+
+/* Der Mensch waehlt, wen die Wolke trifft */
+static void
+HumanRain(word p)
+{
+    word i;
+
+    if (sPhase != PH_RAIN || !p || p >= sGame.num || sGame.rain[p]) return;
+    for (i = 1; i < sGame.num; i++) DirtyRow(i);
+    RainOn(p);
+    NextPlayer();
+}
+
+/* Tipp: das, was der starke Computer taete */
+static void
+GiveHint(void)
+{
+    word i, m;
+
+    if (!HumanTurn()) return;
+    sGame.helped = TRUE;
+    Snd(SND_HINT);
+    if (sPhase == PH_DRAW) {
+        SetMsg(NULL, WantsOpen(0, LV_HARD) ? @StrTippOffen : @StrTippStapel, FALSE);
+        return;
+    }
+    if (CanLay(0)) {
+        SetMsg(NULL, @StrKannst, TRUE);
+        return;
+    }
+    if (sGame.laid[0]) {
+        for (i = 0; i < sGame.handN[0]; i++) {
+            m = FindFit(sGame.hand[0][i]);
+            if (m == NO_CARD) continue;
+            Select(sGame.hand[0][i]);
+            SetMsg(NULL, @StrTippAnlegen, FALSE);
+            return;
+        }
+    }
+    Select(sGame.hand[0][WorstCard(0, LV_HARD)]);
+    SetMsg(NULL, @StrTippWirf, FALSE);
+}
+
+/* Tafel schliessen; danach geht es weiter */
+static void
+ClosePanel(void)
+{
+    byte old = sPanel;
+
+    SetPanel(PN_NONE);
+    if (old == PN_OVER) NewGame();
+    else if (old == PN_ROUND) GatherCards();
+    else if (sMode == M_OVER) SetPanel(PN_OVER);
+    UpdateGlow();
+}
+
+/* Etappenliste oder Statistik zeigen und wieder schliessen */
+static void
+TogglePanel(byte kind)
+{
+    if (sPanel == kind) ClosePanel();
+    else if (!sPanel || sMode == M_OVER) {
+        SetPanel(kind);
+        UpdateGlow();
+    }
+}
+
+/* Maustaste gedrueckt. RUECKGABE: TRUE = Maus festhalten */
+static Boolean
+PressAt(sword x, sword y)
+{
+    word i;
+    Box  b;
+    Boolean left;
+
+    sDownCard = NO_CARD;
+    if (x >= bW && y >= bergB) {
+        for (i = 0; i < NUM_BTN; i++) {
+            BtnRect(i, &b);
+            if (Inside(&b, x, y, 0) && BtnCan(i)) {
+                sBtn = (byte) (i + 1);
+                sSide |= SIDE_BTN;
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    if (sPanel) {
+        ClosePanel();
+        return FALSE;
+    }
+    if (x >= bW) return FALSE;
+    if (sPhase == PH_RAIN) {
+        for (i = 1; i < sGame.num; i++) {
+            RowBox(i, &b);
+            if (Inside(&b, x, y, 0)) HumanRain(i);
+        }
+        return FALSE;
+    }
+    i = HandAt(x, y);
+    if (i != NO_CARD && sMode == M_GAME && sPhase != PH_DEAL && sPhase != PH_ROUND) {
+        /* Karte angefasst: Ob es ein Klick oder ein Ziehen wird, zeigt sich
+         * in MoveTo und ReleaseAt */
+        sDownCard = sGame.hand[0][i];
+        sDownX = x;
+        sDownY = y;
+        return TRUE;
+    }
+    for (i = 0; i < 2; i++) {
+        PileBox(i, &b);
+        if (!Inside(&b, x, y, Z(3))) continue;
+        if (!HumanTurn()) return FALSE;
+        if (sPhase == PH_DRAW) HumanDraw(i);
+        else if (i && sSel != NO_CARD) DiscardNow(HandPos(sSel));
+        else SetMsg(NULL, @StrWirf, FALSE);
+        return FALSE;
+    }
+    i = MeldAt(x, y, &left);
+    if (i != NO_CARD && sSel != NO_CARD && HumanTurn() && sPhase == PH_PLAY) {
+        HumanHit(sSel, i, left);
+        return FALSE;
+    }
+    if (sSel != NO_CARD) Select(NO_CARD);
+    return FALSE;
+}
+
+/* Maus bewegt: Karte unter dem Zeiger hebt sich, angefasste zieht mit */
+static void
+MoveTo(sword x, sword y)
+{
+    word  i, c;
+    sword dx = x - sDownX, dy = y - sDownY;
+    Card *k;
+
+    if (sDownCard != NO_CARD) {
+        if (sDrag == NO_CARD) {
+            if (dx < Z(3) && dx > -Z(3) && dy < Z(3) && dy > -Z(3)) return;
+            sDrag = sDownCard;
+            sSel = sNew = sHover = NO_CARD;
+            k = &card[sDrag];
+            Settle(k);
+            sGrabX = PIX(k->x) - sDownX;
+            sGrabY = PIX(k->y) - sDownY;
+            Snd(SND_PICK);
+            UpdateGlow();
+        }
+        k = &card[sDrag];
+        k->x = k->tx = FIX(x + sGrabX);
+        k->y = k->ty = FIX(y + sGrabY);
+        k->dirty = TRUE;
+        return;
+    }
+    c = NO_CARD;
+    if (!sPanel && sMode == M_GAME && (sPhase == PH_DRAW || sPhase == PH_PLAY)) {
+        i = HandAt(x, y);
+        if (i != NO_CARD) c = sGame.hand[0][i];
+    }
+    if (c == sHover) return;
+    sHover = c;
+    Arrange();
+}
+
+/* Gezogene Karte in der Hand an die Stelle bei x einordnen */
+static void
+DropInHand(word c, sword x)
+{
+    sword step, l;
+    word  to, i;
+
+    i = HandPos(c);
+    if (i == NO_CARD) return;
+    TakeOut(0, i);
+    l = HandLeft(&step);
+    x -= l + bigW / 2 - step / 2;
+    to = (x < 0) ? 0 : (word) (x / step);
+    if (to > sGame.handN[0]) to = sGame.handN[0];
+    for (i = sGame.handN[0]; i > to; i--) sGame.hand[0][i] = sGame.hand[0][i - 1];
+    sGame.hand[0][to] = (byte) c;
+    sGame.handN[0]++;
+    sSort = SORT_NONE;                          /* ab jetzt ordnet er selbst */
+}
+
+/* Maustaste losgelassen */
+static void
+ReleaseAt(sword x, sword y)
+{
+    word    i, c = sDownCard;
+    Boolean left;
+    Box     b;
+
+    if (sBtn) {
+        i = sBtn - 1;
+        sBtn = 0;
+        sSide |= SIDE_BTN;
+        BtnRect(i, &b);
+        if (!Inside(&b, x, y, 0)) return;       /* daneben: gilt nicht */
+        switch (i) {
+        case BTN_LAY:   HumanLay(); break;
+        case BTN_SORT:  SortNow(); break;
+        case BTN_HINT:  GiveHint(); break;
+        case BTN_NEW:   @send GPField::MSG_GPF_ASK_NEW(); break;
+        }
+        return;
+    }
+    if (c == NO_CARD) return;
+    sDownCard = NO_CARD;
+    if (sDrag == NO_CARD) {                     /* nur geklickt */
+        Snd(SND_PICK);
+        Select(c == sSel ? NO_CARD : c);
+        return;
+    }
+
+    sDrag = NO_CARD;
+    if (HumanTurn() && sPhase == PH_PLAY && HandPos(c) != NO_CARD) {
+        x = PIX(card[c].x);                     /* es zaehlt die Mitte der Karte */
+        y = PIX(card[c].y);
+        i = MeldAt(x, y, &left);
+        if (i != NO_CARD) {
+            HumanHit(c, i, left);
+            Arrange();
+            UpdateGlow();
+            return;
+        }
+        PileBox(1, &b);
+        if (Inside(&b, x, y, Z(16))) {
+            DiscardNow(HandPos(c));
+            return;
+        }
+    }
+    x = PIX(card[c].x);
+    if (PIX(card[c].y) > handT - Z(20)) DropInHand(c, x);
+    Arrange();
+    UpdateGlow();
+}
+
+/* ---------- Tastatur ---------- */
+
+/* Pfeile links/rechts: Karte waehlen */
+static void
+MoveSel(sword dir)
+{
+    word n = sGame.handN[0], i;
+
+    if (!HumanTurn() || sPhase != PH_PLAY || !n) return;
+    i = (sSel == NO_CARD) ? NO_CARD : HandPos(sSel);
+    if (i == NO_CARD) i = (dir > 0) ? 0 : n - 1;
+    else i = (word) ((sword) (i + n) + dir) % n;
+    Select(sGame.hand[0][i]);
+}
+
+/* Pfeil hoch: gewaehlte Karte an die erste passende Gruppe */
+static void
+HitSel(void)
+{
+    word m;
+
+    if (!HumanTurn() || sPhase != PH_PLAY || sSel == NO_CARD) return;
+    m = FindFit((byte) sSel);
+    HumanHit(sSel, m == NO_CARD ? 0 : m, FALSE);
+}
+
+/* Eingabe oder Leertaste: Tafel schliessen, ziehen oder ablegen */
+static void
+Confirm(void)
+{
+    if (sPanel) ClosePanel();
+    else if (!HumanTurn()) return;
+    else if (sPhase == PH_DRAW) HumanDraw(FALSE);
+    else if (sSel != NO_CARD) DiscardNow(HandPos(sSel));
+}
+
+/***********************************************************************
+ *              Busy
+ ***********************************************************************
+ * RUECKGABE:   0  nichts bewegt sich, die Uhr darf stehen
+ *              1  es wird nur geblinzelt oder pulsiert: langsamer Takt
+ *              2  voller Takt
+ ***********************************************************************/
+static word
+Busy(void)
+{
+    word i;
+
+    if (sFull || sSide || sPanelNew) return 2;
+    for (i = 0; i < NUM_BITS; i++) if (bits[i].kind || bits[i].shown) return 2;
+    for (i = 0; i < sGame.num; i++) if (face[i].hop || hiker[i].joy) return 2;
+    for (i = 0; i < NUM_CARDS; i++) if (card[i].moving) return 2;
+    if (sMode == M_GAME && !sPanel) {
+        if (sPhase != PH_DRAW && sPhase != PH_PLAY && sPhase != PH_RAIN) return 2;
+        if (sGame.cur) return 2;
+    }
+    for (i = 0; i < sGame.num; i++) if (sGame.rain[i]) return 1;
+    return (sGlow || sPhase == PH_RAIN || (sOpts & OPT_FACES)) ? 1 : 0;
+}
+
+#pragma code_seg()

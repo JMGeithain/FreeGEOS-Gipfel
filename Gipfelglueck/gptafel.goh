@@ -1,0 +1,436 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+ *  DATEI:     gptafel.goh  -  Seitentafel rechts und Tafel auf dem Brett
+ *
+ *  Alles mit Schrift zeichnet GEOS direkt, in der Systemschrift. Rechts
+ *  unter dem Berg stehen die Mitspieler, die Etappe des Menschen, eine
+ *  Mitteilung und vier Knoepfe. Die Tafel liegt ueber dem Tisch:
+ *  Begruessung, Rundenende, Spielende, Etappenliste, Statistik.
+ *
+ ***********************************************************************/
+
+#pragma code_seg("SideCode")
+
+/***********************************************************************
+ *              Farben
+ ***********************************************************************/
+
+/* Farbnamen: Index in colTab; ab CL_SEAT die Farben der Spieler (ihre
+ * Huete) */
+#define CL_BLACK    0
+#define CL_WHITE    1
+#define CL_BAR      2           /* GEOS-Grau */
+#define CL_BARD     3           /* Schattenkante */
+#define CL_TITLE    4           /* Ueberschriften */
+#define CL_ACCENT   5           /* hervorgehobener Text */
+#define CL_ACTIVE   6           /* wer dran ist */
+#define CL_READY    7           /* Knopf "Auslegen", wenn es geht */
+#define CL_SEAT     8
+#define NUM_CL      12
+
+#define P(r, g, b)  (40 + 36 * (r) + 6 * (g) + (b))     /* Farbwuerfel */
+
+/* Palettennummer: [0] mit 16 Farben, [1] mit mehr. CL_BAR entspricht C_GREY
+ * der eigenen Palette, siehe DrawPortrait. */
+static const byte colTab[2][NUM_CL] = {
+    { C_BLACK, C_WHITE, C_LIGHT_GRAY, C_DARK_GRAY, C_BLUE, C_RED, C_WHITE, C_YELLOW,
+      C_GREEN, C_LIGHT_BLUE, C_LIGHT_RED, C_YELLOW },
+    { C_BLACK, C_WHITE, P(4,4,4), P(2,2,2), P(0,1,2), P(4,0,0), P(5,5,4), P(5,4,1),
+      P(0,3,1), P(1,2,4), P(4,0,1), P(5,4,0) }
+};
+
+static void
+Area(word c)
+{
+    GrSetAreaColor(curGs, CF_INDEX, colTab[sRgb != COL_16][c], 0, 0);
+}
+static void
+TextColor(word c)
+{
+    GrSetTextColor(curGs, CF_INDEX, colTab[sRgb != COL_16][c], 0, 0);
+}
+static void
+Fill(word c, sword l, sword t, sword r, sword b)
+{
+    if (l >= r || t >= b) return;
+    Area(c);
+    GrFillRect(curGs, l, t, r, b);
+}
+
+/***********************************************************************
+ *              Text
+ ***********************************************************************/
+
+static char  tBuf[120];                 /* hier werden Texte zusammengesetzt */
+static word  tLen;
+
+static void
+TNew(void)
+{
+    tLen = 0;
+    tBuf[0] = 0;
+}
+
+/* Text anhaengen */
+static void
+TStr(const char *s)
+{
+    while (*s && tLen < sizeof(tBuf) - 1) tBuf[tLen++] = *s++;
+    tBuf[tLen] = 0;
+}
+
+/* Zahl anhaengen */
+static void
+TNum(word v)
+{
+    char d[6];
+    word n = 5;
+
+    d[5] = 0;
+    do {
+        d[--n] = (char) ('0' + v % 10);
+        v /= 10;
+    } while (v);
+    TStr(d + n);
+}
+
+static sword fontDy;                    /* siehe Font() */
+
+/***********************************************************************
+ *              Font
+ ***********************************************************************
+ * ZWECK:       Schrift einstellen: die Systemschrift von GEOS (sFont,
+ *              normalerweise Berkeley), dieselbe wie in Menues und
+ *              Knoepfen.
+ * PARAMETER:   size  Punktgroesse beim kleinsten Massstab; sie waechst mit
+ *                    dem Fenster (sz)
+ *              bold  fett
+ * VORGEHEN:    Berkeley ist Punkt fuer Punkt gezeichnet und nur in den
+ *              Groessen aus sizes[] vorhanden. Genommen wird die groesste,
+ *              die nicht ueber die gewuenschte hinausgeht. fontDy rueckt den
+ *              Text um den halben Unterschied nach unten (TDraw), damit er
+ *              in seiner Zeile mittig bleibt.
+ ***********************************************************************/
+static void
+Font(word size, Boolean bold)
+{
+    static const byte sizes[] = { 18, 14, 12, 10, 9 };
+    word i, want = (word) Z(size);
+
+    for (i = 0; i < sizeof(sizes) - 1 && sizes[i] > want; i++) ;
+    fontDy = ((sword) want - (sword) sizes[i]) / 2;
+    GrSetFont(curGs, sFont, MakeWWFixed(sizes[i]));
+    GrSetTextStyle(curGs, bold ? TS_BOLD : 0, bold ? 0 : TS_BOLD);
+}
+
+/* tBuf zeichnen: ab x, um x zentriert oder bis x */
+#define AT_LEFT     0
+#define AT_MID      1
+#define AT_RIGHT    2
+static void
+TDraw(word how, sword x, sword y)
+{
+    sword w = (sword) GrTextWidth(curGs, tBuf, tLen);
+
+    if (how == AT_MID) x -= w / 2;
+    if (how == AT_RIGHT) x -= w;
+    GrDrawText(curGs, x, y + fontDy, tBuf, tLen);
+}
+
+/* tBuf kuerzen, bis er in die Breite passt */
+static void
+TFit(sword width)
+{
+    while (tLen > 1 && (sword) GrTextWidth(curGs, tBuf, tLen) > width) {
+        tBuf[--tLen] = 0;
+    }
+}
+
+/* Einen Text aus StringsUI zeichnen */
+static void
+TLine(word how, sword x, sword y, word col, optr text)
+{
+    TextColor(col);
+    TNew();
+    TStr(STR(text));
+    TDraw(how, x, y);
+}
+
+/* tBuf auf mehrere Zeilen verteilen, umgebrochen an Leerzeichen */
+static void
+TWrap(sword x, sword y, sword width, sword step, word lines)
+{
+    word a = 0, i, last;
+
+    while (a < tLen && lines--) {
+        last = 0;
+        for (i = a; i <= tLen; i++) {
+            if (i < tLen && tBuf[i] != ' ') continue;
+            if (last && (sword) GrTextWidth(curGs, tBuf + a, i - a) > width) break;
+            last = i;
+        }
+        GrDrawText(curGs, x, y + fontDy, tBuf + a, last - a);
+        a = last + 1;
+        y += step;
+    }
+}
+
+/* Kasten mit Kante wie die GEOS-Bedienelemente: raised = erhaben,
+ * sonst eingelassen; fill = Farbe innen */
+static void
+Bevel(sword l, sword t, sword r, sword b, Boolean raised, word fill)
+{
+    Fill(raised ? CL_WHITE : CL_BARD, l, t, r, b);
+    Fill(raised ? CL_BARD : CL_WHITE, l + 1, t + 1, r, b);
+    Fill(fill, l + 1, t + 1, r - 1, b - 1);
+}
+
+/***********************************************************************
+ *              Seitentafel
+ ***********************************************************************/
+
+/* Beschriftung der Knoepfe, Reihenfolge BTN_... */
+static const optr btnText[NUM_BTN] = { @StrAuslegen, @StrOrdnen, @StrTipp, @StrNeu };
+
+static const optr stageName[NUM_STAGES] = {
+    @StrOrt1, @StrOrt2, @StrOrt3, @StrOrt4, @StrOrt5, @StrOrt6, @StrOrt7, @StrOrt8, @StrOrt9, @StrOrt10
+};
+static const optr stageText[NUM_STAGES] = {
+    @StrEt1, @StrEt2, @StrEt3, @StrEt4, @StrEt5, @StrEt6, @StrEt7, @StrEt8, @StrEt9, @StrEt10
+};
+
+/* Lage eines Knopfes: zwei Reihen zu zweit */
+static void
+BtnRect(word i, Box *b)
+{
+    sword w = (W - bW - Z(15)) / 2;
+
+    b->l = bW + Z(6) + (sword) (i & 1) * (w + Z(4));
+    b->r = b->l + w;
+    b->t = btnT + (sword) (i >> 1) * Z(18);
+    b->b = b->t + Z(16);
+}
+
+/* Zeile eines Mitspielers: Farbe, Name, Etappe, Punkte */
+static void
+PaintRow(word p)
+{
+    sword   t = bergB + Z(3) + listH * (sword) p, l = bW + Z(4), r = W - Z(3), y, w;
+    Boolean on = (sMode == M_GAME && p == sGame.cur);
+
+    Fill(on ? CL_ACTIVE : CL_BAR, l, t, r, t + listH - Z(1));
+    Fill(CL_BLACK, l + Z(3), t + (listH - Z(9)) / 2, l + Z(11), t + (listH - Z(9)) / 2 + Z(8));
+    Fill(CL_SEAT + p, l + Z(3) + 1, t + (listH - Z(9)) / 2 + 1,
+         l + Z(11) - 1, t + (listH - Z(9)) / 2 + Z(8) - 1);
+    y = t + (listH - Z(14)) / 2;
+    Font(10, FALSE);
+    TextColor(CL_BLACK);
+    TNew();
+    TNum(sGame.score[p]);
+    TStr(STR(@StrPunkte));
+    TDraw(AT_RIGHT, r - Z(3), y);
+    TNew();                                     /* Etappe, an der er arbeitet */
+    if (sGame.stage[p] < NUM_STAGES) {
+        TStr(STR(@StrEtappeKurz));
+        TNum(sGame.stage[p] + 1);
+    } else TStr(STR(@StrOrt10));
+    TextColor(sGame.laid[p] ? CL_ACCENT : CL_BLACK);
+    w = r - Z(46);
+    TDraw(AT_RIGHT, w, y);
+    w -= (sword) GrTextWidth(curGs, tBuf, tLen) + Z(18) + l;
+    TextColor(CL_BLACK);
+    Font(10, on);
+    TNew();
+    TStr(sGame.name[p]);
+    TFit(w);
+    TDraw(AT_LEFT, l + Z(15), y);
+}
+
+/* Teile von SIDE_... neu zeichnen */
+static void
+PaintSide(word parts)
+{
+    word    i;
+    Box     b;
+    sword   l = bW + Z(7), y;
+    Boolean can, down;
+
+    if (parts == SIDE_ALL) {
+        Fill(CL_BAR, bW, bergB, W, H);
+        Fill(CL_BAR, bW + Z(BERG_W), 0, W, bergB);
+        Fill(CL_BLACK, bW, bergB, W, bergB + 1);
+        Fill(CL_WHITE, bW, bergB + 1, W, bergB + 2);
+        Fill(CL_BLACK, bW, bergB, bW + 1, H);
+        Fill(CL_WHITE, bW + 1, bergB + 1, bW + 2, H);
+    }
+    for (i = 0; i < sGame.num; i++) if (parts & (SIDE_ROW << i)) PaintRow(i);
+    y = bergB + Z(4) + listH * (sword) sGame.num;
+    if (parts & SIDE_STAGE) {                   /* was der Mensch braucht */
+        Fill(CL_BAR, bW + 2, y, W, y + Z(27));
+        Fill(CL_BARD, l, y, W - Z(7), y + 1);
+        Fill(CL_WHITE, l, y + 1, W - Z(7), y + 2);
+        if (sGame.stage[0] < NUM_STAGES) {
+            Font(10, TRUE);
+            TextColor(CL_TITLE);
+            TNew();
+            TNum(sGame.stage[0] + 1);
+            TStr(". ");
+            TStr(STR(stageName[sGame.stage[0]]));
+            if (sGame.laid[0]) TStr(STR(@StrGeschafft));
+            TDraw(AT_LEFT, l, y + Z(3));
+            Font(10, FALSE);
+            TLine(AT_LEFT, l, y + Z(14), CL_BLACK, stageText[sGame.stage[0]]);
+        }
+    }
+    y += Z(28);
+    if (parts & SIDE_MSG) {
+        Fill(CL_BAR, bW + 2, y, W, btnT - Z(1));
+        TNew();
+        if (sMsgName) {
+            TStr(sMsgName);
+            TStr(" ");
+        }
+        if (sMsg) TStr(STR(sMsg));
+        TextColor(sMsgLoud ? CL_ACCENT : CL_BLACK);
+        Font(12, sMsgLoud);
+        TWrap(l, y, W - Z(5) - l, Z(12), (btnT - Z(1) - y) / Z(12));
+    }
+    if (parts & SIDE_BTN) {
+        for (i = 0; i < NUM_BTN; i++) {
+            BtnRect(i, &b);
+            down = (sBtn == i + 1);
+            can = BtnCan(i);
+            Fill(CL_BLACK, b.l - 1, b.t - 1, b.r + 1, b.b + 1);
+            Bevel(b.l, b.t, b.r, b.b, !down, (i == BTN_LAY && can) ? CL_READY : CL_BAR);
+            Font(10, i == BTN_LAY && can);
+            y = b.t + Z(2) + down;
+            if (!can) TLine(AT_MID, (b.l + b.r) / 2 + 1, y + 1, CL_WHITE, btnText[i]);
+            TLine(AT_MID, (b.l + b.r) / 2 + down, y, can ? CL_BLACK : CL_BARD, btnText[i]);
+        }
+    }
+}
+
+/***********************************************************************
+ *              Tafel
+ ***********************************************************************/
+
+/* Grundplatte wie ein GEOS-Dialog: erhabene graue Flaeche mit Kopfzeile;
+ * unten steht, was ein Klick bewirkt */
+static void
+PanelFrame(optr head, optr foot)
+{
+    Fill(CL_BLACK, pnl, pnt, pnr, pnb);
+    Bevel(pnl + 1, pnt + 1, pnr - 1, pnb - 1, TRUE, CL_BAR);
+    Bevel(pnl + 5, pnt + 5, pnr - 5, pnb - 5, FALSE, CL_BAR);
+    Fill(CL_TITLE, pnl + 6, pnt + 6, pnr - 6, pnt + Z(23));
+    Font(12, TRUE);
+    TLine(AT_MID, (pnl + pnr) / 2, pnt + Z(8), CL_WHITE, head);
+    TLine(AT_MID, (pnl + pnr) / 2, pnb - Z(20), CL_ACCENT, foot);
+}
+
+/* Zahl mit Beschriftung davor, Statistik */
+static void
+StatLine(sword y, optr text, word v)
+{
+    Font(12, FALSE);
+    TLine(AT_LEFT, pnl + Z(24), y, CL_BLACK, text);
+    TNew();
+    if (v) TNum(v);
+    else TStr("-");
+    TextColor(CL_ACCENT);
+    TDraw(AT_RIGHT, pnr - Z(24), y);
+}
+
+static void
+PaintPanel(void)
+{
+    static const optr help[5] = { @StrTitel1, @StrTitel2, @StrTitel3, @StrTitel4, @StrTitel5 };
+    sword mid = (pnl + pnr) / 2, y = pnt + Z(28);
+    word  i, k, place;
+
+    switch (sPanel) {
+    case PN_TITLE:
+        PanelFrame(@StrWillkommen, @StrLos);
+        for (i = 0; i < MAX_PL; i++) {
+            DrawPortrait(i, i & 1 ? FACE_NORMAL : FACE_HAPPY,
+                         mid + Z((i < 2) ? -138 + (sword) i * 40 : -20 + (sword) i * 40), y);
+        }
+        Font(14, TRUE);
+        TLine(AT_MID, mid + 1, y + Z(13) + 1, CL_WHITE, @StrName);
+        TLine(AT_MID, mid, y + Z(13), CL_TITLE, @StrName);
+        Font(12, FALSE);
+        for (i = 0; i < 5; i++) TLine(AT_MID, mid, y + Z(46 + 14 * i), CL_BLACK, help[i]);
+        break;
+
+    case PN_ROUND:                              /* alle nach ihrem Platz */
+    case PN_OVER:
+        if (sPanel == PN_OVER) PanelFrame(PlaceOf(0) == 1 ? @StrGewonnen : @StrEnde, @StrNochmal);
+        else PanelFrame(@StrRunde, @StrWeiter);
+        y += Z(5);
+        for (place = 1; place <= sGame.num; place++) {
+            for (i = 0; i < sGame.num; i++) {
+                if (PlaceOf(i) != place) continue;
+                k = (sGame.laid[i] || (sPanel == PN_OVER && place == 1)) ? FACE_HAPPY : FACE_SAD;
+                if (sPanel == PN_OVER && place > 1) k = FACE_NORMAL;
+                DrawPortrait(i, k, pnl + Z(12), y - Z(7));
+                Font(12, TRUE);
+                TextColor(place == 1 ? CL_ACCENT : CL_BLACK);
+                TNew();
+                TStr(sGame.name[i]);
+                TFit(Z(78));
+                TDraw(AT_LEFT, pnl + Z(54), y);
+                TNew();
+                TNum(sGame.score[i]);
+                TStr(STR(@StrPunkte));
+                TDraw(AT_RIGHT, pnr - Z(14), y);
+                Font(10, FALSE);
+                TextColor(CL_BLACK);
+                TNew();
+                if (sGame.stage[i]) {
+                    TNum(sGame.stage[i]);
+                    TStr(". ");
+                    TStr(STR(stageName[sGame.stage[i] - 1]));
+                } else TStr(STR(@StrTal));
+                TDraw(AT_LEFT, pnl + Z(54), y + Z(13));
+                TNew();
+                TStr("+");
+                TNum(sGame.plus[i]);
+                TDraw(AT_RIGHT, pnr - Z(14), y + Z(13));
+                y += Z(32);
+            }
+        }
+        break;
+
+    case PN_STAGES:
+        PanelFrame(@StrEtappen, @StrZu);
+        y -= Z(2);
+        for (i = 0; i < NUM_STAGES; i++, y += Z(12)) {
+            Font(10, i == sGame.stage[0]);
+            TextColor(i == sGame.stage[0] ? CL_ACCENT : i < sGame.stage[0] ? CL_BARD : CL_BLACK);
+            TNew();
+            TNum(i + 1);
+            TDraw(AT_RIGHT, pnl + Z(26), y);
+            TNew();
+            TStr(STR(stageName[i]));
+            TDraw(AT_LEFT, pnl + Z(32), y);
+            TNew();
+            TStr(STR(stageText[i]));
+            TDraw(AT_LEFT, pnl + Z(134), y);
+        }
+        break;
+
+    case PN_STAT:
+        PanelFrame(@StrStatistik, @StrZu);
+        y += Z(6);
+        StatLine(y, @StrStSpiele, sStat.games);
+        StatLine(y + Z(20), @StrStSiege, sStat.wins);
+        StatLine(y + Z(40), @StrStRunden, sStat.bestRounds);
+        StatLine(y + Z(60), @StrStPunkte, sStat.bestScore ? sStat.bestScore - 1 : 0);
+        Font(10, FALSE);
+        TLine(AT_LEFT, pnl + Z(24), y + Z(84), CL_BARD, @StrStHinweis);
+        break;
+    }
+}
+
+#pragma code_seg()

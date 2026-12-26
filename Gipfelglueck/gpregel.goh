@@ -1,0 +1,567 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Gipfelglueck 1.0 fuer FreeGEOS
+ *  DATEI:     gpregel.goh  -  Karten, Etappen, Regeln, Computergegner
+ *
+ *  Nur Regeln, keine Grafik: tools/pruefe_regel.c uebersetzt diese Datei
+ *  auch auf dem PC und laesst dort Computer gegen Computer spielen.
+ *
+ *  108 Karten, jede hat eine feste Nummer:
+ *        0 ..  95    Zahlen 1 .. 12 in vier Farben, jede zweimal
+ *       96 .. 103    Sonne: ersetzt jede Zahlenkarte
+ *      104 .. 107    Regenwolke: ein Mitspieler setzt aus
+ *
+ *  Jeder Spieler hat zehn Etappen zu schaffen. Eine Etappe besteht aus bis
+ *  zu drei Gruppen, die er auf einmal auslegt:
+ *      G_SET   gleiche Zahlen
+ *      G_RUN   Folge aufsteigender Zahlen
+ *      G_COL   Karten einer Farbe
+ *
+ ***********************************************************************/
+
+#pragma code_seg("RuleCode")
+
+#define NUM_CARDS   108
+#define FIRST_SUN   96
+#define FIRST_RAIN  104
+#define IS_SUN(c)   ((c) >= FIRST_SUN && (c) < FIRST_RAIN)
+#define IS_RAIN(c)  ((c) >= FIRST_RAIN)
+#define NUM(c)      ((c) / 8 + 1)           /* Zahl einer Zahlenkarte */
+#define COL(c)      (((c) >> 1) & 3)        /* ihre Farbe 0 .. 3 */
+
+#define MAX_PL      4
+#define MAX_HAND    12          /* 10 Karten, eine gezogene und Luft */
+#define NUM_STAGES  10
+#define MAX_GROUPS  3           /* Gruppen je Etappe */
+#define NUM_MELDS   (MAX_PL * MAX_GROUPS)
+#define MELD_MAX    24          /* so viele Karten nimmt eine Gruppe auf */
+#define NO_CARD     0xff
+
+#define G_NONE      0
+#define G_SET       1
+#define G_RUN       2
+#define G_COL       3
+
+/* Spielstaerken */
+#define LV_EASY     0
+#define LV_MID      1
+#define LV_HARD     2
+
+typedef struct {
+    byte    kind, n;            /* G_...; so viele Karten */
+} Need;
+
+/* Die zehn Etappen vom Tal zum Gipfel. Wer andere Aufgaben moechte, aendert
+ * diese Tabelle und die Texte StrEt1 ... in gipfel.goc. */
+static const Need stages[NUM_STAGES][MAX_GROUPS] = {
+    { {G_SET, 3}, {G_SET, 3}, {G_NONE, 0} },
+    { {G_RUN, 4}, {G_SET, 3}, {G_NONE, 0} },
+    { {G_COL, 6}, {G_NONE, 0}, {G_NONE, 0} },
+    { {G_RUN, 7}, {G_NONE, 0}, {G_NONE, 0} },
+    { {G_RUN, 4}, {G_RUN, 4}, {G_NONE, 0} },
+    { {G_COL, 7}, {G_NONE, 0}, {G_NONE, 0} },
+    { {G_RUN, 9}, {G_NONE, 0}, {G_NONE, 0} },
+    { {G_SET, 4}, {G_SET, 4}, {G_NONE, 0} },
+    { {G_RUN, 3}, {G_SET, 5}, {G_NONE, 0} },
+    { {G_SET, 3}, {G_SET, 3}, {G_SET, 3} }
+};
+
+/* Eine ausgelegte Gruppe */
+typedef struct {
+    byte    kind;               /* G_NONE = leer */
+    byte    key;                /* Zahl (G_SET) oder Farbe (G_COL) */
+    byte    lo, hi;             /* erste und letzte Zahl (G_RUN) */
+    byte    n;
+    byte    card[MELD_MAX];     /* von links nach rechts */
+} Meld;
+
+/* ---------- Spielstand; steht so auch in der GEOS.INI ---------- */
+
+#define NAME_LEN    12
+typedef struct {
+    byte    version;                        /* GAME_VERSION */
+    byte    running;                        /* TRUE = noch nicht zu Ende */
+    byte    num, cur;                       /* Spieler; wer dran ist */
+    byte    first;                          /* wer die Runde begonnen hat */
+    byte    level;                          /* LV_... */
+    byte    phase;                          /* PH_DRAW oder PH_PLAY */
+    byte    helped;                         /* Tipp benutzt */
+    word    round;
+    byte    stage[MAX_PL];                  /* geschaffte Etappen, 0 .. 10 */
+    byte    laid[MAX_PL];                   /* hat in dieser Runde ausgelegt */
+    byte    rain[MAX_PL];                   /* muss aussetzen */
+    word    score[MAX_PL];                  /* Strafpunkte */
+    word    plus[MAX_PL];                   /* ... in der letzten Runde */
+    byte    handN[MAX_PL];
+    byte    hand[MAX_PL][MAX_HAND];
+    byte    pileN, discN;
+    byte    pile[NUM_CARDS];                /* Stapel, oberste Karte zuletzt */
+    byte    disc[NUM_CARDS];                /* offene Karten, ebenso */
+    Meld    meld[NUM_MELDS];                /* 3 je Spieler */
+    char    name[MAX_PL][NAME_LEN + 1];
+} Game;
+static Game    sGame;
+
+static dword   sSeed = 1;
+static word
+Rnd(word n)                                 /* 0 .. n - 1 */
+{
+    sSeed = sSeed * 1103515245L + 12345;
+    return (word) ((sSeed >> 16) & 0x7fff) % n;
+}
+
+/***********************************************************************
+ *              Kartenstapel
+ ***********************************************************************/
+
+static void
+Shuffle(byte *c, word n)
+{
+    word i, k;
+    byte t;
+
+    for (i = n; i > 1; i--) {
+        k = Rnd(i);
+        t = c[i - 1];
+        c[i - 1] = c[k];
+        c[k] = t;
+    }
+}
+
+/* Ist der Stapel leer, werden die offenen Karten bis auf die oberste neu
+ * gemischt. RUECKGABE: FALSE = es gibt keine Karte mehr */
+static Boolean
+RefillPile(void)
+{
+    word i;
+
+    if (sGame.pileN) return TRUE;
+    if (sGame.discN < 2) return FALSE;
+    for (i = 0; i + 1 < sGame.discN; i++) sGame.pile[i] = sGame.disc[i];
+    sGame.pileN = sGame.discN - 1;
+    sGame.disc[0] = sGame.disc[sGame.discN - 1];
+    sGame.discN = 1;
+    Shuffle(sGame.pile, sGame.pileN);
+    return TRUE;
+}
+
+/* Neue Runde: mischen und je zehn Karten geben. Die erste offene Karte
+ * darf keine Regenwolke sein. */
+static void
+DealCards(void)
+{
+    word i, p;
+    byte t;
+
+    for (i = 0; i < NUM_CARDS; i++) sGame.pile[i] = (byte) i;
+    Shuffle(sGame.pile, NUM_CARDS);
+    sGame.pileN = NUM_CARDS;
+    for (p = 0; p < MAX_PL; p++) {
+        sGame.handN[p] = 0;
+        sGame.laid[p] = FALSE;
+        sGame.rain[p] = FALSE;
+        sGame.plus[p] = 0;
+    }
+    for (i = 0; i < 10; i++) {
+        for (p = 0; p < sGame.num; p++) {
+            sGame.hand[p][sGame.handN[p]++] = sGame.pile[--sGame.pileN];
+        }
+    }
+    for (i = 0; i < NUM_MELDS; i++) {
+        sGame.meld[i].kind = G_NONE;
+        sGame.meld[i].n = 0;
+    }
+    while (IS_RAIN(sGame.pile[sGame.pileN - 1])) {
+        i = Rnd(sGame.pileN - 1);
+        t = sGame.pile[i];
+        sGame.pile[i] = sGame.pile[sGame.pileN - 1];
+        sGame.pile[sGame.pileN - 1] = t;
+    }
+    sGame.disc[0] = sGame.pile[--sGame.pileN];
+    sGame.discN = 1;
+}
+
+/* Karte an Stelle i aus der Hand nehmen */
+static byte
+TakeOut(word p, word i)
+{
+    byte c = sGame.hand[p][i];
+
+    for (sGame.handN[p]--; i < sGame.handN[p]; i++) sGame.hand[p][i] = sGame.hand[p][i + 1];
+    return c;
+}
+
+/* Strafpunkte einer Karte auf der Hand */
+static word
+Points(byte c)
+{
+    if (IS_SUN(c)) return 25;
+    if (IS_RAIN(c)) return 15;
+    return (NUM(c) >= 10) ? 10 : 5;
+}
+
+/***********************************************************************
+ *              Passt eine Hand zu einer Etappe?
+ ***********************************************************************
+ *  Rate() probiert alle Moeglichkeiten durch, die Gruppen einer Etappe zu
+ *  bilden, und merkt sich die, zu der die meisten Zahlenkarten schon da
+ *  sind. Jede Gruppe braucht wenigstens eine; Sonnen fuellen auf.
+ ***********************************************************************/
+
+static byte    cntNum[13], cntCol[4], cntSun;   /* was auf der Hand ist */
+static const Need *rtNeed;                      /* die Etappe */
+static byte    rtTry[MAX_GROUPS];               /* was gerade probiert wird: */
+static byte    rtKey[MAX_GROUPS];               /* Zahl, Farbe, erste Zahl */
+static word    rtGot, rtWays;                   /* beste Zahl passender Karten
+                                                 * und Wege dorthin */
+
+static void
+TryGroup(word k, word got)
+{
+    word v, i, g, n, used;
+
+    if (k == MAX_GROUPS || rtNeed[k].kind == G_NONE) {
+        if (got > rtGot) {
+            rtGot = got;
+            rtWays = 0;
+            for (i = 0; i < MAX_GROUPS; i++) rtKey[i] = rtTry[i];
+        }
+        if (got == rtGot) rtWays += 4;
+        else if (got + 1 == rtGot) rtWays++;
+        return;
+    }
+    n = rtNeed[k].n;
+    switch (rtNeed[k].kind) {
+    case G_SET:
+        v = 1;      /* gleich grosse Gruppen nur einmal je Reihenfolge */
+        if (k && rtNeed[k - 1].kind == G_SET && rtNeed[k - 1].n == n) v = rtTry[k - 1];
+        for (; v <= 12; v++) {
+            g = (cntNum[v] < n) ? cntNum[v] : n;
+            if (!g) continue;
+            cntNum[v] -= (byte) g;
+            rtTry[k] = (byte) v;
+            TryGroup(k + 1, got + g);
+            cntNum[v] += (byte) g;
+        }
+        break;
+    case G_RUN:
+        v = 1;
+        if (k && rtNeed[k - 1].kind == G_RUN && rtNeed[k - 1].n == n) v = rtTry[k - 1];
+        for (; v + n <= 13; v++) {
+            used = 0;
+            for (i = g = 0; i < n; i++) {
+                if (!cntNum[v + i]) continue;
+                cntNum[v + i]--;
+                used |= 1 << i;
+                g++;
+            }
+            rtTry[k] = (byte) v;
+            if (g) TryGroup(k + 1, got + g);
+            for (i = 0; i < n; i++) if (used & (1 << i)) cntNum[v + i]++;
+        }
+        break;
+    case G_COL:
+        for (v = 0; v < 4; v++) {
+            g = (cntCol[v] < n) ? cntCol[v] : n;
+            if (!g) continue;
+            rtTry[k] = (byte) v;
+            TryGroup(k + 1, got + g);
+        }
+        break;
+    }
+}
+
+static word
+StageCards(word st)                         /* so viele braucht eine Etappe */
+{
+    return stages[st][0].n + stages[st][1].n + stages[st][2].n;
+}
+
+/***********************************************************************
+ *              Rate
+ ***********************************************************************
+ * ZWECK:       Eine Hand fuer eine Etappe bewerten.
+ * PARAMETER:   h, n    Karten; skip = Stelle, die nicht zaehlt (oder 99)
+ *              extra   eine Karte dazu oder NO_CARD
+ *              st      Etappe 0 .. 9
+ * RUECKGABE:   je groesser, desto besser; ab 1000 kann man auslegen
+ ***********************************************************************/
+static word
+Rate(const byte *h, word n, word skip, byte extra, word st)
+{
+    word i, w;
+    byte c;
+
+    for (i = 0; i < 13; i++) cntNum[i] = 0;
+    for (i = 0; i < 4; i++) cntCol[i] = 0;
+    cntSun = 0;
+    for (i = 0; i <= n; i++) {
+        if (i == skip) continue;
+        c = (i < n) ? h[i] : extra;
+        if (c == NO_CARD || IS_RAIN(c)) continue;
+        if (IS_SUN(c)) cntSun++;
+        else {
+            cntNum[NUM(c)]++;
+            cntCol[COL(c)]++;
+        }
+    }
+    rtNeed = stages[st];
+    rtGot = rtWays = 0;
+    TryGroup(0, 0);
+    w = (rtWays > 60) ? 60 : rtWays;
+    if (!rtGot) return 0;
+    return (rtGot + cntSun) * 64 + w + (rtGot + cntSun >= StageCards(st) ? 1000 : 0);
+}
+
+static Boolean
+CanLay(word p)
+{
+    if (sGame.laid[p]) return FALSE;
+    return Rate(sGame.hand[p], sGame.handN[p], 99, NO_CARD, sGame.stage[p]) >= 1000;
+}
+
+/***********************************************************************
+ *              LayStage
+ ***********************************************************************
+ * ZWECK:       Die Etappe von Spieler p auslegen, mit so wenigen Sonnen
+ *              wie moeglich.
+ * RUECKGABE:   FALSE = geht nicht
+ ***********************************************************************/
+static Boolean
+LayStage(word p)
+{
+    word  k, i, j, v;
+    Meld *m;
+    byte  c;
+
+    if (!CanLay(p)) return FALSE;           /* fuellt rtKey */
+    for (k = 0; k < MAX_GROUPS && rtNeed[k].kind != G_NONE; k++) {
+        m = &sGame.meld[p * MAX_GROUPS + k];
+        m->kind = rtNeed[k].kind;
+        m->key = m->lo = rtKey[k];
+        m->hi = m->lo + rtNeed[k].n - 1;
+        m->n = 0;
+        for (i = 0; i < rtNeed[k].n; i++) {
+            v = (m->kind == G_RUN) ? m->lo + i : m->key;
+            /* erst eine passende Zahlenkarte, sonst eine Sonne */
+            for (j = 0; j < sGame.handN[p]; j++) {
+                c = sGame.hand[p][j];
+                if (c < FIRST_SUN && (m->kind == G_COL ? COL(c) : NUM(c)) == v) break;
+            }
+            if (j == sGame.handN[p]) {
+                for (j = 0; j < sGame.handN[p] && !IS_SUN(sGame.hand[p][j]); j++) ;
+            }
+            if (j == sGame.handN[p]) return FALSE;      /* darf nicht vorkommen */
+            m->card[m->n++] = TakeOut(p, j);
+        }
+    }
+    sGame.laid[p] = TRUE;
+    return TRUE;
+}
+
+/* Wo passt Karte c an Gruppe m? 0 = gar nicht, 1 = rechts, 2 = links,
+ * 3 = beides (Sonne an einer Folge) */
+static word
+FitsAt(word nr, byte c)
+{
+    const Meld *m = &sGame.meld[nr];
+
+    if (m->kind == G_NONE || m->n >= MELD_MAX || IS_RAIN(c)) return 0;
+    if (m->kind == G_RUN) {
+        if (IS_SUN(c)) return (m->hi < 12 ? 1 : 0) | (m->lo > 1 ? 2 : 0);
+        if (NUM(c) == m->hi + 1) return 1;
+        return (NUM(c) + 1 == m->lo) ? 2 : 0;
+    }
+    if (IS_SUN(c)) return 1;
+    return ((m->kind == G_SET ? NUM(c) : COL(c)) == m->key) ? 1 : 0;
+}
+
+/* Erste Gruppe, an die Karte c passt, oder NO_CARD */
+static word
+FindFit(byte c)
+{
+    word m;
+    for (m = 0; m < NUM_MELDS; m++) if (FitsAt(m, c)) return m;
+    return NO_CARD;
+}
+
+/* Karte i der Hand an Gruppe nr anlegen; left = bei einer Sonne lieber links */
+static void
+AddToMeld(word p, word i, word nr, Boolean left)
+{
+    Meld *m = &sGame.meld[nr];
+    byte  c = sGame.hand[p][i];
+    word  k, how = FitsAt(nr, c);
+
+    if (!how) return;
+    TakeOut(p, i);
+    if (how == 3) how = left ? 2 : 1;
+    if (how == 2) {
+        for (k = m->n; k; k--) m->card[k] = m->card[k - 1];
+        m->card[0] = c;
+        m->lo--;
+    } else {
+        m->card[m->n] = c;
+        if (m->kind == G_RUN) m->hi++;
+    }
+    m->n++;
+}
+
+/* Runde zu Ende: Strafpunkte zaehlen, geschaffte Etappen gutschreiben */
+static void
+ScoreRound(void)
+{
+    word p, i;
+
+    for (p = 0; p < sGame.num; p++) {
+        sGame.plus[p] = 0;
+        for (i = 0; i < sGame.handN[p]; i++) sGame.plus[p] += Points(sGame.hand[p][i]);
+        sGame.score[p] += sGame.plus[p];
+        if (sGame.laid[p]) sGame.stage[p]++;
+    }
+}
+
+/* Wer liegt vor wem? Mehr Etappen, dann weniger Strafpunkte */
+static Boolean
+Better(word a, word b)
+{
+    if (sGame.stage[a] != sGame.stage[b]) return sGame.stage[a] > sGame.stage[b];
+    return sGame.score[a] < sGame.score[b];
+}
+
+/* Platz von Spieler p, ab 1; gleich gute teilen sich einen */
+static word
+PlaceOf(word p)
+{
+    word i, n = 1;
+    for (i = 0; i < sGame.num; i++) if (Better(i, p)) n++;
+    return n;
+}
+
+/***********************************************************************
+ *              Computer
+ ***********************************************************************/
+
+/* Soll p die offene Karte nehmen (sonst vom Stapel)? */
+static Boolean
+WantsOpen(word p, word level)
+{
+    byte c;
+    const byte *h = sGame.hand[p];
+    word n = sGame.handN[p], a, b;
+
+    if (!sGame.discN) return FALSE;
+    c = sGame.disc[sGame.discN - 1];
+    if (IS_RAIN(c)) return FALSE;
+    if (IS_SUN(c)) return TRUE;
+    if (level == LV_EASY && Rnd(4) == 0) return FALSE;  /* uebersieht sie */
+    if (sGame.laid[p]) return FindFit(c) != NO_CARD;
+    a = Rate(h, n, 99, NO_CARD, sGame.stage[p]);
+    b = Rate(h, n, 99, c, sGame.stage[p]);
+    return b / 64 > a / 64;
+}
+
+/* Alle Karten zaehlen, die p schon gesehen hat: je Zahl und je Farbe */
+static byte    seenNum[13], seenCol[4];
+static void
+CountSeen(word p)
+{
+    word i, k;
+    byte c;
+
+#define SEE(x)  { c = (x); if (c < FIRST_SUN) { seenNum[NUM(c)]++; seenCol[COL(c)]++; } }
+    for (i = 0; i < 13; i++) seenNum[i] = 0;
+    for (i = 0; i < 4; i++) seenCol[i] = 0;
+    for (i = 0; i < sGame.handN[p]; i++) SEE(sGame.hand[p][i]);
+    for (i = 0; i < sGame.discN; i++) SEE(sGame.disc[i]);
+    for (k = 0; k < NUM_MELDS; k++) {
+        for (i = 0; i < sGame.meld[k].n; i++) SEE(sGame.meld[k].card[i]);
+    }
+}
+
+/* Wie viele Karten, die noch kommen koennen, braechten p naeher ans Ziel,
+ * wenn er Karte skip hergibt? Aufbau des Ergebnisses wie bei Rate. */
+static word
+Outlook(word p, word skip)
+{
+    const byte *h = sGame.hand[p];
+    word n = sGame.handN[p], st = sGame.stage[p], got, v, sum = 0;
+    Boolean col = (stages[st][0].kind == G_COL);
+
+    got = Rate(h, n, skip, NO_CARD, st) % 1000 / 64;
+    for (v = col ? 0 : 1; v < (col ? 4 : 13); v++) {
+        /* eine beliebige Karte dieser Zahl oder Farbe */
+        if (Rate(h, n, skip, (byte) (col ? v * 2 : (v - 1) * 8), st) % 1000 / 64 > got) {
+            sum += col ? 24 - seenCol[v] : 8 - seenNum[v];
+        }
+    }
+    return got * 64 + (sum > 126 ? 63 : sum / 2);
+}
+
+/* Welche Karte gibt p am liebsten her? RUECKGABE: Stelle in der Hand */
+static word
+WorstCard(word p, word level)
+{
+    const byte *h = sGame.hand[p];
+    word  n = sGame.handN[p], i, best = 0, next = (p + 1) % sGame.num;
+    sword v, top = -30000;
+
+    if (level == LV_HARD) CountSeen(p);
+    for (i = 0; i < n; i++) {
+        if (IS_RAIN(h[i])) return i;                    /* gleich ausspielen */
+        if (sGame.laid[p]) v = 0;
+        else if (level == LV_HARD) v = (sword) Outlook(p, i) * 2;
+        else {
+            v = (sword) (Rate(h, n, i, NO_CARD, sGame.stage[p]) % 1000);
+            if (level == LV_EASY) v += (sword) Rnd(50);
+        }
+        v += (sword) Points(h[i]);                      /* teure zuerst */
+        if (IS_SUN(h[i])) v -= 2000;
+        if (level != LV_EASY && FindFit(h[i]) != NO_CARD) {
+            v -= sGame.laid[next] ? 40 : 8;             /* das freut den Naechsten */
+        }
+        if (v > top) {
+            top = v;
+            best = i;
+        }
+    }
+    return best;
+}
+
+/* Wen soll die Regenwolke treffen? Den, der vorne liegt; niemanden zweimal */
+static word
+RainTarget(word p)
+{
+    word i, best = NO_CARD;
+
+    for (i = 0; i < sGame.num; i++) {
+        if (i == p || sGame.rain[i]) continue;
+        if (best == NO_CARD || Better(i, best) ||
+            (sGame.laid[i] && !sGame.laid[best])) best = i;
+    }
+    return best;
+}
+
+/* Hand ordnen. byCol: erst nach Farbe, dann nach Zahl; sonst umgekehrt.
+ * Sonnen und Wolken stehen rechts. */
+static void
+SortHand(word p, Boolean byCol)
+{
+    byte *h = sGame.hand[p], c;
+    word  i, k, v, w;
+
+#define SORTKEY(c)  ((c) >= FIRST_SUN ? 1000 + (c) : \
+                     byCol ? COL(c) * 100 + NUM(c) * 2 : NUM(c) * 8 + COL(c))
+    for (i = 1; i < sGame.handN[p]; i++) {
+        c = h[i];
+        v = SORTKEY(c);
+        for (k = i; k; k--) {
+            w = SORTKEY(h[k - 1]);
+            if (w <= v) break;
+            h[k] = h[k - 1];
+        }
+        h[k] = c;
+    }
+}
+
+#pragma code_seg()
