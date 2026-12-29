@@ -1,4 +1,4 @@
-GIPFELGLöCK 1.1 FöR FREEGEOS
+GIPFELGLöCK 1.1.3 FöR FREEGEOS
 ============================
 
 Kartenspiel nach dem Phasen-Prinzip: Zehn Etappen aus Drillingen, Folgen
@@ -8,6 +8,8 @@ Computer.
 INSTALLATION
   GIPFEL.GEO in den Ordner WORLD der FreeGEOS-Installation kopieren und im
   GeoManager "GipfelglÅck" îffnen. GIPFELEC.GEO ist die FehlerprÅf-Version.
+  GIPFELH.000 in den Ordner USERDATA\HELP kopieren: die echte
+  Hilfe "Gipfelglueck Hilfe", F1 oder Fragezeichen îffnet sie.
 
 BEDIENUNG
   Stapel oder offene Karte anklicken   Karte nehmen (S, O)
@@ -19,8 +21,11 @@ BEDIENUNG
   1, 2, 3                              wen die Regenwolke trifft
   N oder F2                            neues Spiel
   T, G, V                              Tîne, Blinzeln, volle Fenstergrî·e
+  F1 oder Fragezeichen                 Hilfe (Inhaltsseite mit Themen)
 
 USERDATA\GIPFEL.DAT     Spielstand, Statistik und Mitspieler
 GEOS.INI  [Gipfelglueck]  Optionen
+
+Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)
 
 2026 (c) by Mîllerjaner - Johannes Mîller, Syhra
