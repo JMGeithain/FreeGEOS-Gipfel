@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
+ *  PROJEKT:   Gipfelglueck 1.1.3 fuer FreeGEOS
  *  DATEI:     gipfel.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
  *
  *  Kartenspiel fuer einen Menschen und ein bis drei Computer: Zehn Etappen
@@ -322,17 +322,22 @@
 @object GenInteractionClass GPAboutDialog = {
     GI_visMoniker = "Info \237ber Gipfelgl\237ck";
     GI_comp = @GPAboutLine1, @GPAboutLine2, @GPAboutLogoGlyph,
-              @GPAboutLine4, @GPAboutLine5, @GPAboutOK;
+              @GPAboutLine4, @GPAboutLine5, @GPAboutLine6, @GPAboutOK;
     GII_visibility = GIV_DIALOG;
     GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
     HINT_CENTER_CHILDREN_HORIZONTALLY;
     HINT_MINIMUM_SIZE = { SST_PIXELS | 200, 0, 0 };     /* ganzer Titel */
 }
 @object GenGlyphClass GPAboutLine1 = { GI_visMoniker = "Gipfelgl\237ck"; }
-@object GenGlyphClass GPAboutLine2 = { GI_visMoniker = "Version 1.1"; }
+@object GenGlyphClass GPAboutLine2 = { GI_visMoniker = "Version 1.1.3"; }
 @object GenGlyphClass GPAboutLogoGlyph = { GI_visMoniker = list { @GPAboutLogo }; }
 @object GenGlyphClass GPAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass GPAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+/* KI-Zeile (Johannes, 28.12.2026): ehrlich sagen, dass das
+ * Programm mit Hilfe von KI entstanden ist. Sie steht als
+ * letzte Zeile vor dem OK-Knopf; uebrige Info und Logo
+ * bleiben unveraendert, ESC/OK schliessen wie bisher. */
+@object GenGlyphClass GPAboutLine6 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 /* VMO_CANCEL: auch Esc schliesst das Fenster */
 @object GenTriggerClass GPAboutOK = {
     GI_visMoniker = @VMO_CANCEL, "OK";
@@ -974,9 +979,32 @@ FieldInvalid(void)
 }
 
 /* Taste gedrueckt oder losgelassen: ohne Alt/Strg zuerst dem Spielfeld
- * anbieten. Was es nicht kennt, bekommt die Oberklasse (Menuekuerzel). */
+ * anbieten. Was es nicht kennt, bekommt die Oberklasse (Menuekuerzel).
+ *
+ * F1 (1.1.1): Die Hilfe wird NICHT mehr selbst ausgeloest. Bis 1.1
+ * stand im Spielfeld HelpSendHelpNotification() mit den Literalen
+ * "TOC" und HELP_FILE. Diese Routine alloziert zuerst ihren Block -
+ * bewegliche Ressourcen koennen dabei wandern - und kopiert die
+ * Texte erst danach ueber die alten Zeiger; die zeigen dann ins
+ * Leere, und F1 tut nichts oder stuerzt mit KR-09 ab, sobald eine
+ * Hilfedatei da ist (so bei GeoWeihnacht 1.3). Der Fragezeichen-
+ * Knopf ging immer, weil die Oberflaeche die Hilfe selbst oeffnet.
+ * Darum F1 hier nur beim ersten Druck nach oben weiterreichen
+ * (Wiederholung und Loslassen schlucken, damit die Hilfe nicht
+ * mehrfach aufgeht): Die Oberflaeche findet ueber
+ * ATTR_GEN_HELP_CONTEXT "TOC" am Hauptfenster und
+ * ATTR_GEN_HELP_FILE am Programmobjekt dieselbe Hilfe - ein Weg
+ * fuer F1 und Fragezeichen, kein Doppel-Oeffnen. Mit Alt oder
+ * Strg bleibt F1 eine normale Taste fuer die Oberklasse
+ * (Menuekuerzel). */
 @method GPContentClass, MSG_META_KBD_CHAR
 {
+    if ((character >> 8) == CS_CONTROL && (byte) character == VC_F1 &&
+        !((flags >> 8) & (SS_LALT | SS_RALT | SS_LCTRL | SS_RCTRL))) {
+        if ((flags & CF_FIRST_PRESS) && !(flags & CF_RELEASE))
+            @send self::MSG_META_FUP_KBD_CHAR(character, flags, state);
+        return;
+    }
     if (!(flags & CF_STATE_KEY) &&
         !((flags >> 8) & (SS_LALT | SS_RALT | SS_LCTRL | SS_RCTRL))) {
         if (@call GPField::MSG_GPF_KEY(character, flags)) return;
@@ -1149,8 +1177,10 @@ Fullscreen(void)
             else if (sSel != NO_CARD) Select(NO_CARD);
             else used = FALSE;
             break;
-        case VC_F1:     HelpSendHelpNotification(HT_NORMAL_HELP, "TOC", HELP_FILE);
-                        break;
+        case VC_F1:     /* Hilfe oeffnet die Oberflaeche, siehe
+                         * MSG_META_KBD_CHAR in GPContentClass (1.1.1);
+                         * hier nicht selbst ausloesen. */
+                        used = FALSE; break;
         case VC_F2:     @send GPField::MSG_GPF_ASK_NEW(); break;
         default:        used = FALSE;
         }

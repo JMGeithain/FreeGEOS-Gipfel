@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
+#  PROJEKT:   Gipfelglueck 1.1.3 fuer FreeGEOS
 #  DATEI:     gipfel.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
 ##############################################################################

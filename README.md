@@ -1,5 +1,7 @@
 # Gipfelglück für FreeGEOS
 
+**Version 1.1.3 (29. Dezember 2026):** Ursache der Schraffur im Info-Fenster behoben: Der GString des Info-Logos fehlte die Endemarke `GSEndString()`. Minimal-App unter ISUI 1280×1024: ohne Endemarke 8/8 Varianten mit Artefakten, mit Endemarke zweimal 5× pixelgleich sauber, Logo sichtbar und transparent. Nur diese eine Zeile im Logo plus Versionsnummer geändert, sonst unverändert. Von Johannes bestätigt und hochgeladen.
+
 Ein Kartenspiel nach dem Phasen-Prinzip: Zehn Etappen aus Drillingen, Folgen und
 Farben führen vom Tal auf den Gipfel. Murmeltier (das bist du), Fuchs, Steinbock
 und Dachs wandern nach jeder geschafften Etappe ein Stück den Berg hinauf. Du
@@ -15,6 +17,14 @@ spielst gegen einen bis drei Computer in drei Stärken.
 
 `fertig/gipfel.geo` in den Ordner `WORLD` kopieren und **Gipfelglück** öffnen.
 `gipfelec.geo` ist die Fehlerprüf-Version.
+
+Die echte Hilfe `fertig/GIPFELH.000` (Langname „Gipfelglueck Hilfe“ – so
+steht er im Programm) in den Ordner `USERDATA\HELP` kopieren; sie öffnet
+sich mit F1 oder dem Fragezeichen in der Titelleiste und zeigt zuerst die
+Inhaltsseite (TOC) mit anklickbaren Themen. Quelle ist
+`hilfe/HILFE-VORSCHLAG.TXT`.
+
+![Gipfelglück Hilfe](bilder/hilfe-f1.png)
 
 ## Regeln
 
@@ -60,6 +70,7 @@ Texte dazu (`StrEt1` ...) in `gipfel.goc`.
 | H, E, R | Tipp, Etappen, Statistik |
 | 1, 2, 3 | wen die Regenwolke trifft |
 | N oder F2, T, G, V | neues Spiel, Töne, Blinzeln, volle Fenstergröße |
+| F1 oder Fragezeichen | Hilfe |
 
 Ein angefangenes Spiel wird beim Beenden gesichert und beim nächsten Start
 fortgesetzt. Spielstand, Statistik und Mitspieler stehen in `USERDATA\GIPFEL.DAT`, die Optionen in `GEOS.INI` unter `[Gipfelglueck]`.
@@ -104,8 +115,17 @@ nach.
 
 ## Änderungen
 
+- 1.1.1: Echte Hilfe (GIPFELH.000 nach USERDATA\HELP). F1 löst die Hilfe
+  nicht mehr selbst aus, sondern reicht die Taste an die Oberfläche
+  weiter, die sie über ATTR_GEN_HELP_FILE und ATTR_GEN_HELP_CONTEXT
+  „TOC“ öffnet – wie das Fragezeichen.
+
 - 1.1: Spielstand, Statistik und Mitspieler stehen nicht mehr in der `GEOS.INI`, sondern in `USERDATA\GIPFEL.DAT`. Die
   `GEOS.INI` darf höchstens 25 000 Bytes groß werden, sonst startet FreeGEOS nicht.
   Alte Einträge ziehen beim ersten Start von selbst um.
+
+## Version 1.1.2 (28. Dezember 2026)
+
+Info-Fenster ergänzt: „Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)“. Übrige Info-Inhalte, Logo und ESC/OK unverändert; nur die Patch-Version ist erhöht. Von Johannes bestätigt und hochgeladen.
 
 2026 © Johannes Möller, Syhra – Apache-Lizenz 2.0

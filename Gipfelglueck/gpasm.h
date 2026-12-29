@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
+ *  PROJEKT:   Gipfelglueck 1.1.2 fuer FreeGEOS
  *  DATEI:     gpasm.h  -  kleine Assembler-Funktionen fuer Watcom
  *
  *  In diesen Schleifen steckt fast die ganze Rechenzeit beim

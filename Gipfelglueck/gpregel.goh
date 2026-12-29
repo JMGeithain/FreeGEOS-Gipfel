@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Gipfelglueck 1.1 fuer FreeGEOS
+ *  PROJEKT:   Gipfelglueck 1.1.2 fuer FreeGEOS
  *  DATEI:     gpregel.goh  -  Karten, Etappen, Regeln, Computergegner
  *
  *  Nur Regeln, keine Grafik: tools/pruefe_regel.c uebersetzt diese Datei
