@@ -1,5 +1,8 @@
 # Gipfelglück für FreeGEOS
 
+**Hilfe neu gesetzt (2. Januar 2027):** Inhaltsverzeichnis mit eingerückten blauen Pfeilen, Schrift und Abstände wie in den Originalhilfen. Die Taste F1 und das Fragezeichen öffnen sie wie bisher. Am Programm ändert sich nichts, es genügt, `fertig/GIPFELH.000` nach `USERDATA\HELP` zu kopieren. Der Text steht in `hilfe/gipfelglueck.txt`, gebaut wird mit
+`python3 tools/hilfe.py hilfe/gipfelglueck.txt "Gipfelglueck Hilfe" fertig/GIPFELH.000`.
+
 **Version 1.1.3 (29. Dezember 2026):** Ursache der Schraffur im Info-Fenster behoben: Der GString des Info-Logos fehlte die Endemarke `GSEndString()`. Minimal-App unter ISUI 1280×1024: ohne Endemarke 8/8 Varianten mit Artefakten, mit Endemarke zweimal 5× pixelgleich sauber, Logo sichtbar und transparent. Nur diese eine Zeile im Logo plus Versionsnummer geändert, sonst unverändert. Von Johannes bestätigt und hochgeladen.
 
 Ein Kartenspiel nach dem Phasen-Prinzip: Zehn Etappen aus Drillingen, Folgen und
@@ -22,7 +25,7 @@ Die echte Hilfe `fertig/GIPFELH.000` (Langname „Gipfelglueck Hilfe“ – so
 steht er im Programm) in den Ordner `USERDATA\HELP` kopieren; sie öffnet
 sich mit F1 oder dem Fragezeichen in der Titelleiste und zeigt zuerst die
 Inhaltsseite (TOC) mit anklickbaren Themen. Quelle ist
-`hilfe/HILFE-VORSCHLAG.TXT`.
+`hilfe/gipfelglueck.txt`.
 
 ![Gipfelglück Hilfe](bilder/hilfe-f1.png)
 

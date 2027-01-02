@@ -1,0 +1,36 @@
+# TOC | Gipfelglück – Hilfe
+Zehn Etappen führen auf den Gipfel. Für jede brauchst du bestimmte Karten. Schaffst du sie, wandert dein Murmeltier ein Stück höher. Wer zuerst oben ist, gewinnt. Kommen mehrere zugleich an, entscheiden die Strafpunkte.
+> Ein Zug -> Zug
+> Was heißt was? -> Karten
+> Sonne und Regenwolke -> Sonne
+> Ende der Runde -> Ende
+> Kleine Tipps zum Gewinnen -> Tipps
+
+# Zug | Ein Zug
+1. Nimm eine Karte vom Stapel oder die offene.
+2. Hast du alles für deine Etappe, klick auf **Auslegen**.
+3. Danach darfst du weitere Karten anlegen, auch bei den anderen.
+4. Zum Schluss wirfst du eine Karte ab.
+Zieh die Karte einfach mit der Maus dorthin, wo sie hinsoll. Goldene Rahmen zeigen, wo sie passt.
+Weiter: [Was heißt was?](Karten)
+
+# Karten | Was heißt was?
+* **Drilling, Vierling, Fünfling:** drei, vier, fünf gleiche Zahlen
+* **Folge:** Zahlen hintereinander, die Farben sind egal
+* **Karten einer Farbe:** Die Zahlen sind egal.
+
+# Sonne | Sonne und Regenwolke
+* **Sonne:** Sie ersetzt jede Zahlenkarte.
+* **Regenwolke:** Wer sie abwirft, sucht aus, wer einmal aussetzt. Aufnehmen kann man sie nicht.
+
+# Ende | Ende der Runde
+Hat jemand keine Karten mehr, ist die Runde aus. Wer ausgelegt hat, geht zur nächsten Etappe.
+**Strafpunkte für übrige Karten**
+* 1 bis 9: je 5
+* 10 bis 12: je 10
+* Regenwolke: 15
+* Sonne: 25
+
+# Tipps | Kleine Tipps zum Gewinnen
+* Leg früh aus und behalte keine Sonnen auf der Hand. Am Ende kosten sie am meisten.
+* Achte darauf, was die anderen ausgelegt haben, und wirf dem Nächsten nichts hin, was er anlegen kann.
